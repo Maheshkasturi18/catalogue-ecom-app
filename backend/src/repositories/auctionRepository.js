@@ -129,3 +129,14 @@ export async function listBids(db, auctionId, userId = null, limit = 50) {
   )
   return rows
 }
+
+/** The winner's contact details, for the "you won" email. */
+export async function getWinner(db, auctionId) {
+  const { rows } = await db.query(
+    `SELECT u.email, u.name, p.title, a.current_bid
+       FROM auctions a JOIN users u ON u.id = a.winner_id JOIN products p ON p.id = a.product_id
+      WHERE a.id = $1 AND a.status = 'closed_sold'`,
+    [auctionId],
+  )
+  return rows[0] ?? null
+}

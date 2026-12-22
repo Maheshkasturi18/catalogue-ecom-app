@@ -12,6 +12,8 @@ import categoriesRouter from './routes/categories.js'
 import placeholderRouter from './routes/placeholder.js'
 import auctionsRouter from './routes/auctions.js'
 import adminRouter from './routes/admin.js'
+import cartRouter from './routes/cart.js'
+import ordersRouter from './routes/orders.js'
 import { loadUser } from './middleware/auth.js'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js'
 
@@ -58,6 +60,8 @@ export function createApp() {
   app.use('/api/placeholder', placeholderRouter)
   app.use('/api/auctions', auctionsRouter)
   app.use('/api/admin', adminRouter)
+  app.use('/api/cart', cartRouter)
+  app.use('/api', ordersRouter) // /checkout, /orders, /me/wins, /wins/:id/pay
 
   app.use(notFoundHandler)
   // Express 5 forwards rejected promises from async handlers to this handler

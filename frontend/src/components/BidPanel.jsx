@@ -42,7 +42,7 @@ export default function BidPanel({ auction, offsetMs, justExtended, onBid }) {
           <>
             <p className="text-3xl font-bold">{formatMoney(auction.current_bid)}</p>
             <p className="text-sm text-gray-600">Sold to {auction.highest_bidder} after {auction.bid_count} bids</p>
-            {auction.you_won && <p className="mt-2 rounded bg-emerald-50 p-2 text-sm font-medium text-emerald-800">You won this auction. Payment arrives in a later step.</p>}
+            {auction.you_won && <p className="mt-2 rounded bg-emerald-50 p-2 text-sm font-medium text-emerald-800">You won this auction. <Link to="/wins" className="underline">Go to My wins to pay</Link>.</p>}
           </>
         ) : (
           <p className="mt-1 text-gray-700">{auction.status === 'cancelled' ? 'This auction was cancelled.' : 'Ended without a sale.'}</p>

@@ -102,6 +102,27 @@ Numbered SQL files in `backend/src/db/migrations/` are applied in order by
 unique bid amounts, non-negative stock and valid reserve prices are enforced as
 database constraints. Full data model: see [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
 
+## Cart, checkout and orders
+
+- **Cart:** fixed-price items and Buy-Now items only (pure auctions are bid on, not carted). The cart stores
+  product + quantity, never a price: prices and availability are re-read from the database every time.
+- **Checkout** (`POST /api/checkout`) is one transaction. For each line it runs
+  `UPDATE products SET stock = stock - $q WHERE id = $1 AND stock >= $q` and checks the affected rows (never
+  read-then-write), so the last unit can only be sold once. Any failure rolls the whole order back, so a cart is
+  bought completely or not at all. `CHECK (stock >= 0)` is the database backstop. Order lines store a price snapshot.
+- **Buy-Now** locks the auction row (the same lock bidders use), requires that no bid exists and that the auction is
+  still open, then closes it in the buyer's favour. A Buy-Now and a bid arriving together: exactly one wins.
+- **Mock payment** runs inside the transaction. A decline rolls back stock and auction state, records a `failed`
+  order and keeps the cart. The UI has a "simulate a declined payment" checkbox for demos; no card data is collected.
+  Trade-off: calling a payment provider inside a DB transaction would hold locks during a network call, so a real
+  gateway would use a reservation + webhook flow instead.
+- **Idempotency:** every purchase attempt sends an `Idempotency-Key`; `UNIQUE(buyer_id, idempotency_key)` plus a
+  per-buyer advisory lock means a double click or retry returns the first order instead of creating a second.
+- **My wins / Pay Now:** `GET /api/me/wins` lists auctions won; `POST /api/wins/:auctionId/pay` creates an order at
+  the winning price. A win can be paid once (a unique index backs this up); a declined attempt leaves it payable.
+  Unpaid wins never expire (out of scope; the next step would be an expiry + relist job).
+- **Emails** are logged to the API console (real email is out of scope): order confirmation and "you won".
+
 ## How bidding works
 
 - **Concurrency:** `POST /api/auctions/:id/bids` runs in one transaction that first takes
@@ -138,6 +159,8 @@ database constraints. Full data model: see [docs/PROJECT_PLAN.md](docs/PROJECT_P
 - `GET  /api/products/:id` – detail with specs, images and auction state (`reserve_met` only, never the reserve price)
 - `GET  /api/categories`
 - `GET  /api/auctions/:id`, `GET /api/auctions/:id/bids`, `POST /api/auctions/:id/bids`, `GET /api/auctions/:id/stream`
+- Buyer: `GET|POST /api/cart(/items)`, `PATCH|DELETE /api/cart/items/:productId`, `POST /api/checkout`, `GET /api/orders(/:id)`,
+  `GET /api/me/wins`, `POST /api/wins/:auctionId/pay` (all need an `Idempotency-Key` header for POSTs that spend money)
 - Admin (role `admin`): `GET|POST /api/admin/products`, `GET|PATCH /api/admin/products/:id`
 - `GET  /api/placeholder?t=&c=&v=` – generated product images (seed data uses these so the app works offline)
 

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api } from '../api'
 import ListingBadge from '../components/ListingBadge'
 import AuctionSection from '../components/AuctionSection'
+import { AddToCart } from '../components/ListingActions'
 import PriceBlock from '../components/PriceBlock'
 
 export default function ProductPage() {
@@ -80,6 +81,9 @@ function ProductDetail({ id }) {
           ) : (
             <div className="rounded-lg border border-gray-200 bg-white p-4">
               <PriceBlock product={product} offsetMs={offsetMs} large />
+              <div className="mt-4 border-t border-gray-100 pt-4">
+                <AddToCart product={product} />
+              </div>
             </div>
           )}
 

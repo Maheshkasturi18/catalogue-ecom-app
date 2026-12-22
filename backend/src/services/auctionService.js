@@ -3,6 +3,7 @@ import * as repo from '../repositories/auctionRepository.js'
 import { eventBus, auctionTopic } from '../realtime/eventBus.js'
 import { AppError, conflict, forbidden, notFound } from '../utils/errors.js'
 import { formatInr, maskName } from '../utils/money.js'
+import { sendEmail } from './notificationService.js'
 
 /** Shape sent to clients. No reserve price, no user ids; bidders are masked. */
 function toPublic(s) {
@@ -33,7 +34,19 @@ const withUserFlags = (s, publicState) => ({ ...publicState, you_are_highest: s.
 
 export const publishState = async (auctionId, type, extra = {}) => {
   const s = await repo.getPublicState(pool, auctionId)
-  if (s) eventBus.publish(auctionTopic(auctionId), { type, auction: toPublic(s), ...extra })
+  if (!s) return
+  eventBus.publish(auctionTopic(auctionId), { type, auction: toPublic(s), ...extra })
+  if (type === 'closed' && s.status === 'closed_sold') await notifyWinner(auctionId)
+}
+
+async function notifyWinner(auctionId) {
+  const w = await repo.getWinner(pool, auctionId)
+  if (!w) return
+  sendEmail({
+    to: w.email,
+    subject: `You won: ${w.title}`,
+    body: `Hi ${w.name},\nYou won "${w.title}" for ${formatInr(w.current_bid)}. Open My wins to pay.`,
+  })
 }
 
 /**
