@@ -11,13 +11,4 @@ export const config = {
   databaseUrl:
     process.env.DATABASE_URL ??
     'postgresql://catalogue:catalogue@localhost:5434/catalogue',
-  embedding: {
-    // 'stub' = deterministic fake vectors (dev only, NOT semantic)
-    // 'openai' = real embeddings via OPENAI_API_KEY
-    provider: process.env.EMBEDDING_PROVIDER ?? 'stub',
-    model: process.env.EMBEDDING_MODEL ?? 'text-embedding-3-small',
-    // Must match the model's output size; used for the vector(N) column.
-    dimensions: Number(process.env.EMBEDDING_DIMENSIONS ?? 1536),
-    openaiApiKey: process.env.OPENAI_API_KEY,
-  },
 }

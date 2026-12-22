@@ -50,29 +50,29 @@ connect-pg-simple), cors, helmet, morgan, dotenv, pg, pgvector.
 | `SESSION_SECRET`       | `dev-only-change-me` (required in production)       |
 | `NODE_ENV`             | `development`                                       |
 | `DATABASE_URL`         | `postgresql://catalogue:catalogue@localhost:5434/catalogue` |
-| `EMBEDDING_PROVIDER`   | `stub` (`openai` for real embeddings)               |
-| `EMBEDDING_MODEL`      | `text-embedding-3-small`                            |
-| `EMBEDDING_DIMENSIONS` | `1536` (sets the `vector(N)` column size at migrate time) |
-| `OPENAI_API_KEY`       | required only when `EMBEDDING_PROVIDER=openai`      |
 
-> The default `stub` provider produces deterministic fake vectors so the
-> pipeline works with no API key. **Search results are not meaningful until you
-> switch to a real embedding provider** and re-run `db:seed`. If you change
-> `EMBEDDING_DIMENSIONS` after the first migration, recreate the volume
-> (`docker compose down -v`) and migrate again.
 
-## API
+## Demo accounts (seeded, local only)
 
-- `GET  /api/health` – DB + pgvector status
-- `GET  /api/products?limit=&offset=` – list products
-- `GET  /api/products/search?q=` – semantic (cosine) search with pgvector
-- `GET  /api/products/:id`
-- `POST /api/products` – create product (embedding generated automatically)
+| Role  | Email                     | Password       |
+|-------|---------------------------|----------------|
+| Admin | admin@marketplace.test    | Password123!   |
+| Buyer | buyer1@marketplace.test   | Password123!   |
+| Buyer | buyer2@marketplace.test   | Password123!   |
+
+These are throwaway demo values. Public signup always creates a **buyer**; the
+role cannot be chosen by the client.
 
 ## Database
 
-`backend/src/db/schema.sql` defines `categories` and `products`; `products.embedding`
-is a `vector(1536)` column with an HNSW cosine index.
+Numbered SQL files in `backend/src/db/migrations/` are applied in order by
+`npm run db:migrate` and recorded in `schema_migrations`. Business rules such as
+unique bid amounts, non-negative stock and valid reserve prices are enforced as
+database constraints. Full data model: see [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
 
-> **Port note:** the Docker database is published on host port **5434** (not
-> 5432 or 5433) so it doesn't clash with Postgres services already installed on your machine.
+## API (so far)
+
+- `GET  /api/health` – DB + pgvector status
+- `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
+
+Errors share one shape: `{ "error": { "code", "message", "details?" } }`.
