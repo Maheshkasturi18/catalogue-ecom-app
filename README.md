@@ -49,6 +49,10 @@ connect-pg-simple), cors, helmet, morgan, dotenv, pg, pgvector.
 | `CORS_ORIGIN`          | `http://localhost:5173`                             |
 | `SESSION_SECRET`       | `dev-only-change-me` (required in production)       |
 | `NODE_ENV`             | `development`                                       |
+| `GEMINI_API_KEY`       | (none) required for chat answers and `ai:embed`             |
+| `LLM_PROVIDER` / `LLM_MODEL` | `gemini` / `gemini-3.5-flash-lite`                  |
+| `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` | `gemini` / `gemini-embedding-001` / `768` |
+| `ASSISTANT_MIN_SIMILARITY` / `ASSISTANT_RATE_LIMIT_PER_MIN` | `0.5` / `10`                    |
 | `DATABASE_URL`         | `postgresql://catalogue:catalogue@localhost:5434/catalogue` |
 
 
@@ -101,6 +105,51 @@ Numbered SQL files in `backend/src/db/migrations/` are applied in order by
 `npm run db:migrate` and recorded in `schema_migrations`. Business rules such as
 unique bid amounts, non-negative stock and valid reserve prices are enforced as
 database constraints. Full data model: see [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
+
+## AI features (Gemini)
+
+Two features share one embedding pipeline:
+
+1. **Shopping assistant (RAG)** - the floating "Ask AI" button, `POST /api/assistant/chat`.
+2. **Similar items** - "You might also like" on every product page, `GET /api/products/:id/similar`.
+
+**Setup (optional: the app runs without a key and degrades gracefully):**
+
+```powershell
+# 1. Put your key in backend/.env (never commit it). Template: backend/.env.example
+#    GEMINI_API_KEY=...        key from https://aistudio.google.com/apikey
+npm --prefix backend run ai:check     # one real call to each service; prints PASS/FAIL, never the key
+npm --prefix backend run ai:embed     # embeds the 37 seed products -> scripts/seedEmbeddings.json (commit it)
+npm --prefix backend run db:seed      # loads those vectors into Postgres
+```
+
+The committed `seedEmbeddings.json` means reviewers **without** an API key still get real embedding-based Similar
+items; only the assistant's chat answers need a key.
+
+**How the assistant works**
+1. The question is embedded (`RETRIEVAL_QUERY`) and the **6 nearest available products** are found with pgvector
+   (`embedding <=> query`, cosine). Sold-out items and ended auctions are never retrieved.
+2. If nothing is similar enough (`ASSISTANT_MIN_SIMILARITY`), it says so **without calling the LLM**.
+3. The model receives only those products as context and must return JSON `{answer, product_ids}`, requested with a
+   JSON Schema and **validated with Zod**. Bad JSON gets one retry.
+4. **Every returned id is checked against the retrieved set.** An invented id (or a real product that was not in the
+   context) makes us discard the model's text and show the retrieved products instead.
+5. Product cards are built from the **database**, so prices and bids never come from the model (the model is told not to quote prices).
+6. Failures (timeout, 429, bad output, no key, no embeddings) fall back to retrieved or keyword results, so the page never breaks.
+
+Other safeguards: product and user text is escaped and wrapped in tags the model is told are *data, not instructions*;
+a per-user (or per-IP) limit of 10 questions a minute; the last 4 chat turns only.
+
+**Provider choice is configuration** (`LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `*_MODEL`): defaults are
+`gemini-3.5-flash-lite` for chat and `gemini-embedding-001` at 768 dimensions (the `vector(768)` column).
+All Gemini HTTP details live in `backend/src/ai/providers/gemini/`; another provider only has to implement
+`complete({system, prompt, jsonSchema})` or `embed(texts, {kind})`. A `fake` provider exists for tests only and
+refuses to start outside `NODE_ENV=test`, so the running app can never return canned AI output.
+Changing the embedding model means re-embedding everything (`embedding_model` is stored per product).
+
+**Caveats:** with ~37 products no vector index is needed (HNSW is the next step at scale); embeddings and the
+model name are verified against Google's current docs but the free tier's limits vary, so calls are batched,
+retried with backoff and rate-limited. Calibrate `ASSISTANT_MIN_SIMILARITY` with `npm run ai:check`.
 
 ## Cart, checkout and orders
 
@@ -159,6 +208,7 @@ database constraints. Full data model: see [docs/PROJECT_PLAN.md](docs/PROJECT_P
 - `GET  /api/products/:id` – detail with specs, images and auction state (`reserve_met` only, never the reserve price)
 - `GET  /api/categories`
 - `GET  /api/auctions/:id`, `GET /api/auctions/:id/bids`, `POST /api/auctions/:id/bids`, `GET /api/auctions/:id/stream`
+- AI: `POST /api/assistant/chat` `{message, history?}`, `GET /api/products/:id/similar`
 - Buyer: `GET|POST /api/cart(/items)`, `PATCH|DELETE /api/cart/items/:productId`, `POST /api/checkout`, `GET /api/orders(/:id)`,
   `GET /api/me/wins`, `POST /api/wins/:auctionId/pay` (all need an `Idempotency-Key` header for POSTs that spend money)
 - Admin (role `admin`): `GET|POST /api/admin/products`, `GET|PATCH /api/admin/products/:id`

@@ -13,7 +13,9 @@
     "db:migrate": "node src/db/migrate-cli.js",
     "db:seed": "node scripts/seed.js",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "ai:embed": "node scripts/embedProducts.js",
+    "ai:check": "node scripts/aiCheck.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

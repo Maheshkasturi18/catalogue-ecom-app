@@ -32,6 +32,7 @@ const card = (r) => ({
   stock: r.stock,
   auction: auctionBlock(r),
   created_at: r.created_at,
+  server_time: r.server_time,
 })
 
 export async function listProducts(filters) {
@@ -74,3 +75,8 @@ export async function getProduct(id) {
 }
 
 export const listCategories = () => repo.listCategories()
+
+/** Product cards for a list of ids (used by Similar items and the assistant). */
+export async function cardsByIds(ids) {
+  return (await repo.getCardsByIds(ids)).map(card)
+}

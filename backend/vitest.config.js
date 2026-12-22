@@ -15,6 +15,10 @@ export default defineConfig({
       NODE_ENV: 'test',
       DATABASE_URL: TEST_DATABASE_URL, // dotenv never overrides an already-set variable
       SESSION_SECRET: 'test-secret',
+      // Tests never call a real AI service, whatever is in a developer's .env
+      LLM_PROVIDER: 'fake',
+      EMBEDDING_PROVIDER: 'fake',
+      GEMINI_API_KEY: '',
     },
   },
 })

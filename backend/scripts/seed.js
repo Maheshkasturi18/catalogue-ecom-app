@@ -3,7 +3,10 @@
 // times are fresh, relative to *now*. Re-run `npm run db:seed` to restart the demo.
 import bcrypt from 'bcryptjs'
 import { pool } from '../src/db/pool.js'
-import { PRODUCTS } from './seedData.js'
+import { readFile } from 'node:fs/promises'
+import pgvector from 'pgvector'
+import { embeddingText, textHash } from '../src/ai/embeddingText.js'
+import { CATEGORIES, PRODUCTS } from './seedData.js'
 
 // Demo credentials. Throwaway values for local testing, documented in the README.
 export const DEMO_PASSWORD = 'Password123!'
@@ -14,18 +17,22 @@ const USERS = [
   { email: 'buyer2@marketplace.test', name: 'Priya Nair', role: 'buyer' },
 ]
 
-const CATEGORIES = [
-  { name: 'Electronics', slug: 'electronics' },
-  { name: 'Home & Kitchen', slug: 'home-kitchen' },
-  { name: 'Fashion', slug: 'fashion' },
-  { name: 'Collectibles', slug: 'collectibles' },
-  { name: 'Sports & Outdoors', slug: 'sports-outdoors' },
-]
-
 const placeholder = (title, cat, v) => `/api/placeholder?t=${encodeURIComponent(title)}&c=${cat}&v=${v}`
 const minutes = (n) => `${n} minutes`
 
+/** Precomputed vectors (made once by `npm run ai:embed`) so Similar items works without an API key. */
+async function loadSeedEmbeddings() {
+  try {
+    return JSON.parse(await readFile(new URL('./seedEmbeddings.json', import.meta.url), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
 async function seed() {
+  const precomputed = await loadSeedEmbeddings()
+  let embedded = 0
+  let stale = 0
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
@@ -64,6 +71,15 @@ async function seed() {
         ],
       )
       const productId = rows[0].id
+      const categoryName = CATEGORIES.find((c) => c.slug === p.category).name
+      const known = precomputed?.items?.[p.title]
+      if (known) {
+        // only use a vector if it was made from exactly this text (otherwise it would describe a different product)
+        if (known.hash === textHash(embeddingText({ ...p, category: categoryName }))) {
+          await client.query('UPDATE products SET embedding = $2::vector, embedding_model = $3 WHERE id = $1', [productId, pgvector.toSql(known.vector), precomputed.model])
+          embedded++
+        } else stale++
+      }
       const a = p.auction
       if (!a) continue
       auctions++
@@ -91,6 +107,9 @@ async function seed() {
 
     await client.query('COMMIT')
     console.log(`Seeded ${USERS.length} users, ${CATEGORIES.length} categories, ${PRODUCTS.length} products (${auctions} auctions)`)
+    if (embedded) console.log(`Loaded ${embedded} precomputed product embeddings (${precomputed.model})`)
+    if (stale) console.log(`WARNING: ${stale} embeddings are out of date for the current seed data. Run: npm run ai:embed`)
+    if (!precomputed) console.log('No scripts/seedEmbeddings.json yet: Similar items falls back to same-category until you run: npm run ai:embed')
   } catch (err) {
     await client.query('ROLLBACK')
     throw err

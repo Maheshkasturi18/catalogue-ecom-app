@@ -4,6 +4,7 @@ import { api } from '../api'
 import ListingBadge from '../components/ListingBadge'
 import AuctionSection from '../components/AuctionSection'
 import { AddToCart } from '../components/ListingActions'
+import SimilarItems from '../components/SimilarItems'
 import PriceBlock from '../components/PriceBlock'
 
 export default function ProductPage() {
@@ -109,6 +110,8 @@ function ProductDetail({ id }) {
           </div>
         </section>
       </div>
+
+      <SimilarItems productId={id} />
     </main>
   )
 }

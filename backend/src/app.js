@@ -14,6 +14,8 @@ import auctionsRouter from './routes/auctions.js'
 import adminRouter from './routes/admin.js'
 import cartRouter from './routes/cart.js'
 import ordersRouter from './routes/orders.js'
+import { aiStatus } from './ai/providers/index.js'
+import assistantRouter from './routes/assistant.js'
 import { loadUser } from './middleware/auth.js'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js'
 
@@ -48,7 +50,7 @@ export function createApp() {
   app.get('/api/health', async (_req, res) => {
     try {
       const { rows } = await query("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
-      res.json({ status: 'ok', db: 'up', pgvector: rows[0]?.extversion ?? null })
+      res.json({ status: 'ok', db: 'up', pgvector: rows[0]?.extversion ?? null, ai: aiStatus() })
     } catch (err) {
       res.status(503).json({ status: 'error', db: 'down', message: err.message })
     }
@@ -60,6 +62,7 @@ export function createApp() {
   app.use('/api/placeholder', placeholderRouter)
   app.use('/api/auctions', auctionsRouter)
   app.use('/api/admin', adminRouter)
+  app.use('/api/assistant', assistantRouter)
   app.use('/api/cart', cartRouter)
   app.use('/api', ordersRouter) // /checkout, /orders, /me/wins, /wins/:id/pay
 

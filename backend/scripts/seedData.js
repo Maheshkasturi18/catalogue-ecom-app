@@ -1,6 +1,14 @@
 // Seed catalogue. Prices are in INR. Auction times are minutes relative to seed time,
 // so the demo always has auctions about to end. Re-run `npm run db:seed` to reset them.
 
+export const CATEGORIES = [
+  { name: 'Electronics', slug: 'electronics' },
+  { name: 'Home & Kitchen', slug: 'home-kitchen' },
+  { name: 'Fashion', slug: 'fashion' },
+  { name: 'Collectibles', slug: 'collectibles' },
+  { name: 'Sports & Outdoors', slug: 'sports-outdoors' },
+]
+
 const fixed = (title, category, price, stock, description, specs) => ({
   title,
   category,

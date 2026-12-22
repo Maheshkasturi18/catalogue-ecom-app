@@ -1,5 +1,8 @@
 import { query } from '../db/pool.js'
 
+/** A product a shopper can actually buy or bid on right now (aliases: p = products, a = auctions). */
+export const AVAILABLE_SQL = `((p.listing_type = 'fixed' AND p.stock > 0) OR (a.status = 'open' AND a.end_time > clock_timestamp()))`
+
 // Whitelisted ORDER BY clauses. User input only ever selects a key, it is never interpolated.
 const AUCTION_LIVE = `(a.status = 'open' AND a.end_time > now())`
 const SORTS = {
@@ -95,6 +98,26 @@ export async function listCategories() {
        LEFT JOIN products p ON p.category_id = c.id AND p.status = 'active'
        LEFT JOIN auctions a ON a.product_id = p.id
       GROUP BY c.id ORDER BY c.name`,
+  )
+  return rows
+}
+
+/** Cards for specific ids, in the order given. Always read from the database, so prices and bids are never AI-supplied. */
+export async function getCardsByIds(ids) {
+  if (ids.length === 0) return []
+  const { rows } = await query(
+    `SELECT p.id, p.title, p.listing_type, p.price, p.stock, p.images[1] AS image,
+            c.name AS category, c.slug AS category_slug, p.created_at,
+            a.id AS auction_id, a.status AS auction_status, a.start_time, a.end_time,
+            a.starting_price, a.current_bid, a.bid_count, a.buy_now_price,
+            COALESCE(p.price, a.current_bid, a.starting_price) AS display_price,
+            now() AS server_time
+       FROM products p
+       JOIN categories c ON c.id = p.category_id
+       LEFT JOIN auctions a ON a.product_id = p.id
+      WHERE p.id = ANY($1::bigint[]) AND p.status = 'active'
+      ORDER BY array_position($1::bigint[], p.id)`,
+    [ids],
   )
   return rows
 }

@@ -4,6 +4,7 @@ import AuthForm from './pages/AuthForm'
 import RequireRole from './components/RequireRole'
 import AdminProducts from './pages/admin/AdminProducts'
 import ProductForm from './pages/admin/ProductForm'
+import AssistantChat from './components/AssistantChat'
 import Cart from './pages/Cart'
 import Catalogue from './pages/Catalogue'
 import Orders from './pages/Orders'
@@ -26,6 +27,7 @@ export default function App() {
         <Route path="/login" element={<AuthForm mode="login" />} />
         <Route path="/signup" element={<AuthForm mode="signup" />} />
       </Routes>
+      <AssistantChat />
     </div>
   )
 }

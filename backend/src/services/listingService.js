@@ -3,6 +3,7 @@ import { withTransaction, pool } from '../db/pool.js'
 import * as repo from '../repositories/listingRepository.js'
 import { publishState } from './auctionService.js'
 import { badRequest, conflict, notFound } from '../utils/errors.js'
+import { embedProductBestEffort } from './embeddingService.js'
 
 // ------------------------------------------------------------------ validation
 // Money is validated as a decimal string and handled by Postgres as NUMERIC.
@@ -127,6 +128,7 @@ export async function createListing(user, input) {
     if (isAuction) await repo.insertAuction(db, productId, input.auction)
     return productId
   })
+  await embedProductBestEffort(id) // a new listing becomes searchable by meaning
   return getOne(id)
 }
 
@@ -186,5 +188,7 @@ export async function updateListing(id, patch) {
   })
 
   if (auctionId) await publishState(auctionId, 'state') // viewers see an end-time change at once
+  // The text the embedding describes changed, so refresh it (an AI outage never blocks an edit)
+  if (['title', 'description', 'specs', 'category_id'].some((k) => patch[k] !== undefined)) await embedProductBestEffort(id)
   return getOne(id)
 }
