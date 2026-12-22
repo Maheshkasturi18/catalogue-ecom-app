@@ -5,7 +5,11 @@ import { config } from '../config/index.js'
 // left as a string so no float rounding ever touches it.
 pg.types.setTypeParser(pg.types.builtins.INT8, (v) => Number(v))
 
-export const pool = new pg.Pool({ connectionString: config.databaseUrl })
+export const pool = new pg.Pool({
+  connectionString: config.databaseUrl,
+  // Each waiting bidder holds a connection while queued on the auction row lock
+  max: Number(process.env.PG_POOL_MAX ?? 20),
+})
 
 pool.on('error', (err) => console.error('Unexpected Postgres error', err))
 

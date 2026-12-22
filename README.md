@@ -52,6 +52,31 @@ connect-pg-simple), cors, helmet, morgan, dotenv, pg, pgvector.
 | `DATABASE_URL`         | `postgresql://catalogue:catalogue@localhost:5434/catalogue` |
 
 
+## Tests
+
+```powershell
+npm run db:up     # the test database lives in the same Postgres container
+npm test          # Vitest + supertest, 120+ tests, about 30 s
+```
+
+Tests use a **separate real Postgres database** (`catalogue_test`, created and migrated
+automatically; override with `TEST_DATABASE_URL`). They refuse to run against any database whose name
+does not end in `_test`, so development data is never touched. Test files run one after another;
+concurrency is exercised inside the tests with parallel HTTP requests.
+
+What is covered, bidding first:
+- bid amount rules (first bid, increment, exactly-at-minimum, one paisa below, invalid and decimal amounts)
+- closed, not-started and cancelled auctions, including a bid that starts before the end time but waits for the lock past it
+- **10 parallel identical bids: exactly one wins**; parallel different amounts end on the highest; the database unique constraint as a backstop
+- anti-sniping (+2 min, outside the window, repeated), idempotency keys (retry, double click, key reuse)
+- closing (reserve met / not met / no bids, idempotent, two closers at once, lazy close) and the closer-vs-extension race
+- SSE: a bid reaches another viewer in under 2 s, masked bidder, no leaks, per-auction isolation, closed event
+- reserve price and user ids never appear in a public response
+- auth (buyer-only signup, bcrypt, generic login errors, session handling, role checks), catalogue (search, filters, sorts, pagination), admin validation and post-bid locking
+
+The two most important safety properties were also checked by **mutation**: removing the row lock, or
+using `now()` instead of `clock_timestamp()`, makes tests fail.
+
 ## Seed data
 
 `npm run db:seed` creates 37 products across 5 categories (23 fixed, 14 auctions, some with

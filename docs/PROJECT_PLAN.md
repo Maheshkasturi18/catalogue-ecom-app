@@ -255,7 +255,7 @@ No index needed at ~30 products; HNSW noted as the next step.
 
 ---
 
-## 10. Tests (Vitest + supertest, real Postgres test DB)
+## 10. Tests (Vitest + supertest, real Postgres test DB) - implemented in module 4
 
 - Below minimum rejected; exactly minimum accepted.
 - Closed / not-started auction rejected, including exactly at `end_time`.
