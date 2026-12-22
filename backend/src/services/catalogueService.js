@@ -1,4 +1,5 @@
 import * as repo from '../repositories/productRepository.js'
+import { syncAuction } from './auctionService.js'
 import { notFound } from '../utils/errors.js'
 
 /** Shape shared by list cards and the detail page. */
@@ -47,8 +48,13 @@ export async function listProducts(filters) {
 }
 
 export async function getProduct(id) {
-  const r = await repo.findProductById(id)
+  let r = await repo.findProductById(id)
   if (!r) throw notFound('Product not found')
+  if (r.auction_id) {
+    // Make sure an expired auction shows as closed even if the background job is late
+    await syncAuction(r.auction_id)
+    r = await repo.findProductById(id)
+  }
   return {
     ...card({ ...r, image: r.images[0], display_price: r.price ?? r.current_bid ?? r.starting_price }),
     description: r.description,

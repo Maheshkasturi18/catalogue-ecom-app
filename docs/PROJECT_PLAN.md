@@ -226,9 +226,12 @@ No index needed at ~30 products; HNSW noted as the next step.
 - **Auth**: `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`
 - **Catalogue**: `GET /products?q=&category=&sort=&page=&limit=`, `GET /products/:id`,
   `GET /products/:id/similar`, `GET /categories`
-- **Admin**: `POST|PATCH /products`, `POST|PATCH /auctions` (role-checked server-side)
-- **Bidding**: `GET /auctions/:id`, `GET /auctions/:id/bids`, `POST /auctions/:id/bids`,
-  `GET /auctions/:id/stream`
+- **Admin** (role-checked server-side, under `/api/admin`): `GET /products`, `GET /products/:id`, `POST /products`,
+  `PATCH /products/:id`. A product and its auction are created and edited together; there are no separate
+  `/auctions` write routes. `listing_type` is immutable after creation; after the first bid the starting price,
+  increment, reserve, start time and Buy-Now price are locked and the end time can only be extended.
+- **Bidding**: `GET /auctions/:id`, `GET /auctions/:id/bids`, `POST /auctions/:id/bids` (optional `Idempotency-Key` header),
+  `GET /auctions/:id/stream` (SSE)
 - **Buyer**: `GET /me/wins`, `GET|POST|PATCH|DELETE /cart`, `POST /checkout`, `GET /orders`,
   `POST /wins/:auctionId/pay`
 - **AI**: `POST /assistant/chat`

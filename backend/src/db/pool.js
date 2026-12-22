@@ -10,3 +10,23 @@ export const pool = new pg.Pool({ connectionString: config.databaseUrl })
 pool.on('error', (err) => console.error('Unexpected Postgres error', err))
 
 export const query = (text, params) => pool.query(text, params)
+
+/**
+ * Runs `fn(client)` inside one transaction. Commits if it returns, rolls back if it throws.
+ * Anything that must survive a "rejected" outcome (e.g. closing an expired auction) should be
+ * returned from `fn` instead of thrown, so it commits.
+ */
+export async function withTransaction(fn) {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const result = await fn(client)
+    await client.query('COMMIT')
+    return result
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw err
+  } finally {
+    client.release()
+  }
+}

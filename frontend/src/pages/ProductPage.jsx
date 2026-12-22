@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api'
 import ListingBadge from '../components/ListingBadge'
+import AuctionSection from '../components/AuctionSection'
 import PriceBlock from '../components/PriceBlock'
-import { formatDateTime, formatMoney } from '../utils/format'
 
 export default function ProductPage() {
   const { id } = useParams()
@@ -75,29 +75,13 @@ function ProductDetail({ id }) {
           </div>
           <h1 className="text-2xl font-bold leading-tight">{product.title}</h1>
 
-          <div className="rounded-lg border border-gray-200 bg-white p-4">
-            <PriceBlock product={product} offsetMs={offsetMs} large />
-            {auction && (
-              <dl className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-sm text-gray-600">
-                <div className="flex justify-between">
-                  <dt>Minimum next bid</dt>
-                  <dd className="font-medium text-gray-900">{formatMoney(auction.next_min_bid)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt>Bid increment</dt>
-                  <dd>{formatMoney(auction.min_increment)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt>{auction.status === 'scheduled' ? 'Starts' : 'Ends'}</dt>
-                  <dd>{formatDateTime(auction.status === 'scheduled' ? auction.start_time : auction.end_time)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt>Reserve</dt>
-                  <dd>{auction.reserve_met ? 'Met' : 'Not met yet'}</dd>
-                </div>
-              </dl>
-            )}
-          </div>
+          {auction ? (
+            <AuctionSection auctionId={auction.id} />
+          ) : (
+            <div className="rounded-lg border border-gray-200 bg-white p-4">
+              <PriceBlock product={product} offsetMs={offsetMs} large />
+            </div>
+          )}
 
           <p className="text-sm text-gray-500">Sold by {product.seller_name}</p>
 

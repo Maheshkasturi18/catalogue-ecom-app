@@ -12,7 +12,7 @@ export default function Countdown({ endTime, offsetMs = 0, prefix = '', classNam
   const urgent = remaining > 0 && remaining <= 2 * 60 * 1000
   return (
     <span className={`${urgent ? 'font-semibold text-red-600' : ''} ${className}`} data-urgent={urgent}>
-      {prefix}
+      {remaining > 0 && prefix}
       {formatRemaining(remaining)}
     </span>
   )

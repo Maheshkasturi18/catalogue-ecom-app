@@ -9,10 +9,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body } = {}) {
+export const API_BASE = BASE
+
+async function request(path, { method = 'GET', body, headers } = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
     credentials: 'include', // send the session cookie
   })
@@ -27,5 +29,6 @@ async function request(path, { method = 'GET', body } = {}) {
 
 export const api = {
   get: (path) => request(path),
-  post: (path, body) => request(path, { method: 'POST', body }),
+  post: (path, body, headers) => request(path, { method: 'POST', body, headers }),
+  patch: (path, body) => request(path, { method: 'PATCH', body }),
 }

@@ -1,8 +1,5 @@
 import 'dotenv/config'
 
-// Central configuration. Values come from environment variables; the defaults
-// match the Postgres container defined in ../docker-compose.yml.
-// A .env file in backend/ is loaded automatically by dotenv.
 export const config = {
   port: Number(process.env.PORT ?? 4000),
   nodeEnv: process.env.NODE_ENV ?? 'development',

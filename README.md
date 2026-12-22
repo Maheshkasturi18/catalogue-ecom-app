@@ -77,6 +77,33 @@ Numbered SQL files in `backend/src/db/migrations/` are applied in order by
 unique bid amounts, non-negative stock and valid reserve prices are enforced as
 database constraints. Full data model: see [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
 
+## How bidding works
+
+- **Concurrency:** `POST /api/auctions/:id/bids` runs in one transaction that first takes
+  `SELECT ... FOR UPDATE` on the auction row. Bidders on the same auction queue on that lock, so the
+  "is this bid high enough?" check and the write never interleave. The second of two identical
+  simultaneous bids sees the first one's result and is rejected. `UNIQUE(auction_id, amount)` and
+  `UNIQUE(auction_id, idempotency_key)` are a database-level backstop.
+- **Server clock:** every time decision uses `clock_timestamp()` read *after* the lock is held (not
+  `now()`, which is frozen at transaction start). The browser countdown is display only.
+- **Anti-sniping:** a valid bid in the last 2 minutes adds 2 minutes to `end_time` (per bid, unlimited).
+- **Closing:** a job runs every second and a lazy check runs on every read and bid. Both use one
+  idempotent `UPDATE ... WHERE status IN ('open','scheduled') AND end_time <= clock_timestamp()`.
+  If a bid extended `end_time` while the closer waited for the row lock, Postgres re-checks the
+  condition and the auction stays open. Reserve met => `closed_sold` with a winner, otherwise `closed_unsold`.
+- **Retries:** the UI sends an `Idempotency-Key` per bid attempt and retries once on a network/gateway
+  error. The server returns the earlier result instead of bidding twice.
+- **Live updates:** Server-Sent Events (`GET /api/auctions/:id/stream`). Events are published only
+  after the transaction commits. SSE is not durable, so the client refetches the full state on every
+  (re)connect and every 10 s as a safety net. SSE was chosen over WebSockets because only
+  server-to-browser pushes are needed (bids are normal POSTs) and it reconnects automatically.
+  Limitation: the in-memory event bus reaches only clients on the same Node process; for several
+  processes swap in Postgres `LISTEN/NOTIFY` or Redis pub/sub behind the same `EventBus` interface.
+- **Privacy:** the reserve price is never returned by a public endpoint (only `reserve_met`); bidder
+  names are masked ("R***l").
+- **Rules chosen:** first bid >= starting price, later bids >= current + increment; the highest bidder
+  may raise their own bid; sellers/admins cannot bid; Buy-Now disappears after the first bid.
+
 ## API (so far)
 
 - `GET  /api/health` – DB + pgvector status
@@ -85,6 +112,8 @@ database constraints. Full data model: see [docs/PROJECT_PLAN.md](docs/PROJECT_P
   (`sort`: `relevance` (with `q`), `newest`, `price_asc`, `price_desc`, `ending_soon`; `type`: `fixed|auction`)
 - `GET  /api/products/:id` – detail with specs, images and auction state (`reserve_met` only, never the reserve price)
 - `GET  /api/categories`
+- `GET  /api/auctions/:id`, `GET /api/auctions/:id/bids`, `POST /api/auctions/:id/bids`, `GET /api/auctions/:id/stream`
+- Admin (role `admin`): `GET|POST /api/admin/products`, `GET|PATCH /api/admin/products/:id`
 - `GET  /api/placeholder?t=&c=&v=` – generated product images (seed data uses these so the app works offline)
 
 Errors share one shape: `{ "error": { "code", "message", "details?" } }`.

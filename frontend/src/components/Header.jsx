@@ -19,6 +19,11 @@ export default function Header() {
         <nav className="flex items-center gap-4 text-sm">
           {user ? (
             <>
+              {user.role === 'admin' && (
+                <Link to="/admin" className="font-medium text-indigo-600 hover:underline">
+                  Manage listings
+                </Link>
+              )}
               <span className="text-gray-600">
                 {user.name} <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs">{user.role}</span>
               </span>
