@@ -35,6 +35,10 @@ export const setEmbeddingProvider = (p) => void (embeddings = p)
 /** Non-secret summary for /api/health and `npm run ai:check`. Never includes the key itself. */
 export function aiStatus() {
   const hasKey = Boolean(config.ai.gemini.apiKey)
+  const usesGemini = config.ai.llm.provider === 'gemini' || config.ai.embedding.provider === 'gemini'
+  const problems = []
+  if (usesGemini && !hasKey) problems.push('GEMINI_API_KEY is not set: put it in backend/.env and restart the API')
+  if (config.ai.embedding.provider === 'none') problems.push('EMBEDDING_PROVIDER=none: only precomputed vectors are available')
   return {
     llm: { provider: config.ai.llm.provider, model: config.ai.llm.model, ready: config.ai.llm.provider !== 'gemini' || hasKey },
     embeddings: {
@@ -43,5 +47,6 @@ export function aiStatus() {
       dimensions: config.ai.embedding.dimensions,
       ready: config.ai.embedding.provider === 'none' ? false : config.ai.embedding.provider !== 'gemini' || hasKey,
     },
+    problems,
   }
 }

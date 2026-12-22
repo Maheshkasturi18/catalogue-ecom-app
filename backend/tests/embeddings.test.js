@@ -7,6 +7,7 @@ import { embedProducts } from '../src/services/embeddingService.js'
 import { pool, resetDb } from './helpers/db.js'
 import { createCategory, createFixedProduct, createUser } from './helpers/factories.js'
 import { installFakes } from './helpers/ai.js'
+import { config } from '../src/config/index.js'
 import { loginAgent, startServer } from './helpers/server.js'
 
 let srv, fakes, admin, seller, categoryId
@@ -92,6 +93,20 @@ describe('keeping vectors fresh when an admin edits', () => {
 })
 
 describe('status endpoint', () => {
+  it('explains a missing Gemini key (without printing any key)', () => {
+    const saved = { llm: config.ai.llm, embedding: config.ai.embedding }
+    config.ai.llm = { ...saved.llm, provider: 'gemini' }
+    config.ai.embedding = { ...saved.embedding, provider: 'gemini' }
+    try {
+      const status = aiStatus()
+      expect(status.llm.ready).toBe(false)
+      expect(status.embeddings.ready).toBe(false)
+      expect(status.problems.join(' ')).toMatch(/GEMINI_API_KEY is not set/)
+    } finally {
+      Object.assign(config.ai, saved)
+    }
+  })
+
   it('reports AI readiness without ever exposing a key', async () => {
     const res = await request(srv.url).get('/api/health')
     expect(res.body.ai.llm).toMatchObject({ provider: 'fake', ready: true })

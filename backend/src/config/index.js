@@ -1,4 +1,9 @@
-import 'dotenv/config'
+import { fileURLToPath } from 'node:url'
+import dotenv from 'dotenv'
+
+// Always read backend/.env, whatever folder the server was started from. Variables that are already
+// set in the environment (e.g. by the test runner) win over the file.
+dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true })
 
 export const config = {
   port: Number(process.env.PORT ?? 4000),

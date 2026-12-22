@@ -4,6 +4,12 @@ import { api } from '../api'
 import { formatMoney } from '../utils/format'
 import ListingBadge from './ListingBadge'
 
+// Shown only while developing, so a missing key or missing embeddings is obvious instead of mysterious
+const DEV_HINTS = {
+  AI_NOT_CONFIGURED: 'GEMINI_API_KEY is not set for the API. Add it to backend/.env (it restarts by itself), then check /api/health.',
+  NO_EMBEDDINGS: 'No product has an embedding yet. Run: npm --prefix backend run ai:embed, then npm --prefix backend run db:seed.',
+}
+
 const SUGGESTIONS = ['Wireless headphones', 'A gift for someone who loves cooking', 'Something vintage for a collector']
 
 function MiniCard({ product, onNavigate }) {
@@ -52,7 +58,7 @@ export default function AssistantChat() {
     setBusy(true)
     try {
       const res = await api.post('/assistant/chat', { message, history })
-      setMessages((m) => [...m, { role: 'assistant', content: res.answer, products: res.products, mode: res.mode }])
+      setMessages((m) => [...m, { role: 'assistant', content: res.answer, products: res.products, mode: res.mode, reason: res.reason }])
     } catch (err) {
       setMessages((m) => [...m, { role: 'assistant', content: err.status === 429 ? err.message : 'Sorry, something went wrong. Please try again.', error: true }])
     } finally {
@@ -90,6 +96,9 @@ export default function AssistantChat() {
               {m.content}
             </p>
             {m.mode === 'fallback' && <p className="mt-1 text-xs text-amber-700">AI unavailable: showing keyword matches.</p>}
+            {import.meta.env.DEV && m.mode === 'fallback' && (
+              <p className="mt-1 text-xs text-gray-500">Dev note: {DEV_HINTS[m.reason] ?? `reason ${m.reason}`}</p>
+            )}
             {m.products?.length > 0 && (
               <ul className="mt-2 space-y-2 text-left">
                 {m.products.map((p) => <MiniCard key={p.id} product={p} onNavigate={() => setOpen(false)} />)}
