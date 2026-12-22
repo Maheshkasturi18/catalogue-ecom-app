@@ -34,7 +34,7 @@ export const config = {
       topK: 6,
       // Cosine similarity below this means "nothing relevant": answer without calling the LLM.
       // Calibrate with `npm run ai:check` after embedding your products.
-      minSimilarity: Number(process.env.ASSISTANT_MIN_SIMILARITY ?? 0.5),
+      minSimilarity: Number(process.env.ASSISTANT_MIN_SIMILARITY ?? 0.6),
       rateLimitPerMinute: Number(process.env.ASSISTANT_RATE_LIMIT_PER_MIN ?? 10),
     },
   },

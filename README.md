@@ -52,7 +52,7 @@ connect-pg-simple), cors, helmet, morgan, dotenv, pg, pgvector.
 | `GEMINI_API_KEY`       | (none) required for chat answers and `ai:embed`             |
 | `LLM_PROVIDER` / `LLM_MODEL` | `gemini` / `gemini-3.5-flash-lite`                  |
 | `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` | `gemini` / `gemini-embedding-001` / `768` |
-| `ASSISTANT_MIN_SIMILARITY` / `ASSISTANT_RATE_LIMIT_PER_MIN` | `0.5` / `10`                    |
+| `ASSISTANT_MIN_SIMILARITY` / `ASSISTANT_RATE_LIMIT_PER_MIN` | `0.6` / `10`                    |
 | `DATABASE_URL`         | `postgresql://catalogue:catalogue@localhost:5434/catalogue` |
 
 
@@ -146,6 +146,8 @@ All Gemini HTTP details live in `backend/src/ai/providers/gemini/`; another prov
 `complete({system, prompt, jsonSchema})` or `embed(texts, {kind})`. A `fake` provider exists for tests only and
 refuses to start outside `NODE_ENV=test`, so the running app can never return canned AI output.
 Changing the embedding model means re-embedding everything (`embedding_model` is stored per product).
+
+**Limitations:** the assistant answers by *meaning*, so it cannot do aggregate or numeric questions such as "what is the cheapest item?" or "under 5000" (it says it found nothing; the catalogue's sort and search box do that). It embeds only the latest message, so a vague follow-up ("and cheaper ones?") may find no match. `ASSISTANT_MIN_SIMILARITY` is 0.6, chosen from real scores: relevant questions scored 0.63 to 0.70 and unrelated ones 0.50 to 0.58.
 
 **Caveats:** with ~37 products no vector index is needed (HNSW is the next step at scale); embeddings and the
 model name are verified against Google's current docs but the free tier's limits vary, so calls are batched,
