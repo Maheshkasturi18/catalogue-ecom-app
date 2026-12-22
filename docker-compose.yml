@@ -1,0 +1,40 @@
+services:
+  db:
+    # Postgres 17 with the pgvector extension preinstalled (public image on Docker Hub)
+    image: pgvector/pgvector:pg17
+    container_name: catalogue-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: catalogue
+      POSTGRES_PASSWORD: catalogue
+      POSTGRES_DB: catalogue
+    ports:
+      # host 5434 -> container 5432 (5432/5433 are used by local Postgres installs)
+      - "5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalogue -d catalogue"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # OPTIONAL database UI. Not started by default.
+  # Start it with: docker compose --profile tools up -d pgadmin
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: catalogue-pgadmin
+    profiles: ["tools"]
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "5050:80"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
