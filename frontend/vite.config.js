@@ -7,10 +7,11 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    // Forward /api requests to the Node.js backend during development
+    // Forward /api requests to the Node.js backend during development.
+    // If port 4000 is taken, start the API on another PORT and set VITE_API_PROXY to match.
     proxy: {
       '/api': {
-        target: 'http://localhost:4000',
+        target: process.env.VITE_API_PROXY ?? 'http://localhost:4000',
         changeOrigin: true,
       },
     },
