@@ -7,6 +7,9 @@ import connectPgSimple from 'connect-pg-simple'
 import { config } from './config/index.js'
 import { pool, query } from './db/pool.js'
 import authRouter from './routes/auth.js'
+import productsRouter from './routes/products.js'
+import categoriesRouter from './routes/categories.js'
+import placeholderRouter from './routes/placeholder.js'
 import { loadUser } from './middleware/auth.js'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js'
 
@@ -50,6 +53,9 @@ app.get('/api/health', async (_req, res) => {
 })
 
 app.use('/api/auth', authRouter)
+app.use('/api/products', productsRouter)
+app.use('/api/categories', categoriesRouter)
+app.use('/api/placeholder', placeholderRouter)
 
 app.use(notFoundHandler)
 // Express 5 forwards rejected promises from async handlers to this handler

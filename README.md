@@ -52,6 +52,13 @@ connect-pg-simple), cors, helmet, morgan, dotenv, pg, pgvector.
 | `DATABASE_URL`         | `postgresql://catalogue:catalogue@localhost:5434/catalogue` |
 
 
+## Seed data
+
+`npm run db:seed` creates 37 products across 5 categories (23 fixed, 14 auctions, some with
+Buy Now and a few with existing bids). Three auctions end within 10 minutes of seeding.
+The seed **resets products, auctions, bids, carts and orders** each run (users are kept), so
+re-run it to restart the live-auction demo.
+
 ## Demo accounts (seeded, local only)
 
 | Role  | Email                     | Password       |
@@ -74,5 +81,10 @@ database constraints. Full data model: see [docs/PROJECT_PLAN.md](docs/PROJECT_P
 
 - `GET  /api/health` – DB + pgvector status
 - `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
+- `GET  /api/products?q=&category=&type=&sort=&page=&limit=` – search, filter, sort, paginate
+  (`sort`: `relevance` (with `q`), `newest`, `price_asc`, `price_desc`, `ending_soon`; `type`: `fixed|auction`)
+- `GET  /api/products/:id` – detail with specs, images and auction state (`reserve_met` only, never the reserve price)
+- `GET  /api/categories`
+- `GET  /api/placeholder?t=&c=&v=` – generated product images (seed data uses these so the app works offline)
 
 Errors share one shape: `{ "error": { "code", "message", "details?" } }`.
