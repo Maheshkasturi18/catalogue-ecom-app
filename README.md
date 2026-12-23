@@ -12,7 +12,6 @@ Server-Sent Events for live bids · Gemini for chat and embeddings · Vitest + s
 | `frontend/` | React single-page app (dev server on http://localhost:5173, proxies `/api`) |
 | `backend/` | Express API on http://localhost:4000, SQL migrations, seed script, tests |
 | `docker-compose.yml` | Postgres + pgvector (`pgvector/pgvector:pg17`) on host port **5434** |
-| `docs/` | `PROJECT_PLAN.md` (design decisions), `DEMO_SCRIPT.md` (screen-recording walkthrough) |
 
 ---
 
@@ -65,14 +64,14 @@ npm --prefix backend run ai:check                # one real call to each service
 ```
 
 `backend/.env` is git-ignored; only `backend/.env.example` (placeholders) is committed. The API restarts itself when
-`.env` changes, and `http://localhost:4000/api/health` reports `"ready": true` for AI once the key is loaded.
+`.env` changes, and `http://localhost:4000/api/health` shows the AI status (`ai.llm.ready: true` once the key is loaded).
 After adding **new products** run `npm --prefix backend run ai:embed -- --db` to embed them (admin-created and
 edited listings are embedded automatically). To regenerate the committed vectors: `npm --prefix backend run ai:embed`.
 
 ### Tests
 
 ```powershell
-npm test      # needs the database container running; about 40 seconds; 240+ tests
+npm test      # needs the database container running; about 30 seconds; 65 bidding tests
 ```
 
 ### Troubleshooting
@@ -82,6 +81,7 @@ npm test      # needs the database container running; about 40 seconds; 240+ tes
 | `docker compose` cannot connect | Start Docker Desktop and wait until it says running |
 | Port 5432/5433 already used | Not an issue: the container uses **5434** on purpose (many machines have a local Postgres) |
 | Port 4000 or 5173 already used | Run the API with `PORT=4100` and set `VITE_API_PROXY=http://localhost:4100` for the frontend; Vite picks the next free web port by itself |
+| Catalogue shows "Route not found" | The frontend is calling the API without the `/api` prefix: remove `VITE_API_URL` (the default `/api` goes through the dev proxy) or set it to `http://localhost:4000/api`, then restart `npm run dev` |
 | Chat says "AI assistant is unavailable" | `GEMINI_API_KEY` missing or products not embedded. Open `/api/health` and see `ai.problems`; in dev the chat also shows a "Dev note" |
 | Want a clean database | `npm run db:reset` (deletes all data, then migrates and seeds) |
 | Optional DB UI | `docker compose --profile tools up -d pgadmin`, then http://localhost:5050 (host `db`, port `5432`, user/password `catalogue`) |
@@ -110,7 +110,7 @@ Not built (see "With one more week"): proxy bidding, local LLM, hosted demo.
 React (Vite + Tailwind)
    │  REST (JSON, cookie session)          │  SSE  GET /api/auctions/:id/stream
    ▼                                       ▼
-Express API   routes ──► services ──► repositories (raw SQL)
+Express API   routes ──► controllers ──► services ──► queries (raw SQL)
    Auth │ Catalogue │ Bidding │ Cart & Orders │ AI (providers, RAG)
    EventBus (SSE hub)        Auction closer (every 1 s)
           │                                         │
@@ -118,8 +118,21 @@ Express API   routes ──► services ──► repositories (raw SQL)
  PostgreSQL 17 + pgvector (Docker)            Gemini API (chat + embeddings)
 ```
 
-Layering is strict: **routes** deal with HTTP only, **services** hold the business rules and transactions
-(all bidding rules live in one file), **repositories** hold the SQL, **ai/providers** hold the model calls.
+Layering is strict, and each layer only calls the one below it:
+
+```
+backend/src/
+  routes/       URL -> handler mapping only
+  controllers/  HTTP in and out (reads the request, sends the response)
+  validation/   Zod schemas for request input
+  services/     business rules and transactions (all bidding rules live in auctionService.js)
+  queries/      one SQL statement per function
+  middleware/   login/role checks, validation, error handler, chat rate limit
+  realtime/     event bus + SSE stream      jobs/  auction closer (every second)
+  ai/           providers (Gemini) and the RAG assistant
+  db/           connection pool and SQL migrations      config/  utils/
+```
+
 Raw SQL via `pg` (no ORM) keeps `SELECT ... FOR UPDATE` and transaction boundaries visible.
 Validation is Zod everywhere: API input, and the model's JSON output.
 
@@ -151,7 +164,7 @@ interleave between two bidders: the second of two identical simultaneous bids se
 
 1. take the row lock; 2. if the `Idempotency-Key` was already used by this user, return the earlier result;
 3. read the rules' inputs **after** the lock with the database clock; 4. reject if the auction is not open / ended /
-not started, or the bidder is the seller/an admin; 5. reject unless `amount >= starting price` (first bid) or
+not started, or the bidder is the seller/an admin, or already the highest bidder; 5. reject unless `amount >= starting price` (first bid) or
 `>= current + increment`; 6. insert the bid and update the auction (extend `end_time` by 2 min if inside the last 2 min);
 7. commit, **then** publish the SSE event (never announce a bid that rolled back).
 
@@ -167,8 +180,9 @@ not started, or the bidder is the seller/an admin; 5. reject unless `amount >= s
 - **Retries:** the browser sends an `Idempotency-Key` per attempt and retries once on a network/gateway error.
 - **Privacy:** the reserve price is never returned by a public endpoint (only `reserve_met`); bidder names are masked.
 
-**Rules chosen:** first bid ≥ starting price; later bids ≥ current + increment; the highest bidder may raise their own
-bid; sellers/admins cannot bid; anti-sniping extends by 2 min per qualifying bid, with no cap; Buy-Now disappears after
+**Rules chosen:** first bid ≥ starting price; later bids ≥ current + increment; the current highest bidder cannot bid
+again until someone outbids them (`ALREADY_HIGHEST_BIDDER`; without proxy bidding it would only raise their own price and
+could be used to keep extending the end time); sellers/admins cannot bid; anti-sniping extends by 2 min per qualifying bid, with no cap; Buy-Now disappears after
 the first bid; after the first bid the starting price, increment, reserve and start/Buy-Now settings are locked and the end
 time can only be extended.
 
@@ -208,8 +222,8 @@ the `EventBus` implementation for Postgres `LISTEN/NOTIFY` or Redis pub/sub (the
 **Models (configurable):** chat `gemini-3.5-flash-lite`; embeddings `gemini-embedding-001` at **768 dimensions**
 (the `vector(768)` column). Provider choice is configuration (`LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `*_MODEL`): a provider only
 has to implement `complete({system, prompt, jsonSchema})` or `embed(texts, {kind})`. All Gemini HTTP details live in
-`backend/src/ai/providers/gemini/`. A `fake` provider exists **for the automated tests only** and refuses to start outside
-`NODE_ENV=test`, so the running app can never return canned "AI" output.
+`backend/src/ai/providers/gemini/`. A `fake` test double also exists; it refuses to start outside
+`NODE_ENV=test`, and the test setup selects it so no test ever calls a real model, so the running app can never return canned "AI" output.
 
 **Embedding pipeline:** a product is embedded from its title, category, description and specs
 (`RETRIEVAL_DOCUMENT`); questions use `RETRIEVAL_QUERY`. Vectors are always cut to 768 and re-normalised, and the model
@@ -267,30 +281,31 @@ Sort values: `relevance` (with `q`), `newest`, `price_asc`, `price_desc`, `endin
 
 ## Tests
 
-`npm test` runs **240+ tests** with Vitest + supertest against a **separate real Postgres database** (`catalogue_test`, created and
+`npm test` runs **65 tests** with Vitest + supertest against a **separate real Postgres database** (`catalogue_test`, created and
 migrated automatically; they refuse to run on any database whose name does not end in `_test`). Test files run one after another;
-concurrency is exercised *inside* tests with parallel HTTP requests. No test calls a real AI service.
+concurrency is exercised *inside* tests with parallel HTTP requests. The suite covers the bidding rules:
 
-- **Bidding:** increment and exact-minimum rules, closed/not-started/cancelled auctions, a bid that began before the end but waited
-  on the lock past it, **10 parallel identical bids → exactly one wins**, parallel different amounts, anti-sniping, idempotency.
-- **Closing:** reserve met / not met / none, idempotent, two closers at once, lazy close, closer vs. anti-snipe race.
-- **Real-time:** a bid reaches another viewer in under 2 s, masked, no leaks, per-auction isolation.
-- **Commerce:** stock 1 with 5 parallel checkouts → exactly one order; Buy-Now races; declined payments; double submit; deadlock-free ordering; wins.
-- **AI:** retrieval, grounding (invented ids stripped), prompt-injection escaping, fallbacks and retries, Gemini request shapes (mocked), rate limit.
-- **Auth, catalogue, admin:** role checks, search/filter/sort, validation and post-bid locking.
+- **`bidding.test.js`:** increment and exact-minimum rules, who may bid (including the leader), closed/not-started/cancelled auctions,
+  a bid that began before the end but waited on the lock past it, **10 parallel identical bids → exactly one wins**, parallel different
+  amounts, anti-sniping, idempotency.
+- **`closing.test.js`:** reserve met / not met / none, idempotent, two closers at once, lazy close, closer vs. anti-snipe race.
+- **`realtime.test.js`:** a bid reaches another viewer in under 2 s, masked, no leaks, per-auction isolation.
+- **`buynow.test.js`:** Buy-Now ends an auction, and a Buy-Now racing a bid has exactly one winner.
 
-The key safety properties were also **mutation-checked** (temporarily removing the row lock, the stock guard, the per-buyer lock, the
-`clock_timestamp()` choice, the grounding check and the escaping each made tests fail).
+The row lock and the `clock_timestamp()` choice were also **mutation-checked** (temporarily removing each made tests fail).
+Checkout, cart, auth, admin and the AI features are not covered by automated tests; I checked them by hand and through the demo.
 
 ---
 
 ## Trade-offs and known limitations
 
-- **One API process:** the event bus and rate limiter are in memory (documented upgrade path above).
+- **One API process:** the event bus and the chat rate limiter (`express-rate-limit`'s in-memory store) are per process (documented upgrade path above).
 - **Payment inside a DB transaction** is fine for a mock; a real gateway needs reservation + webhook so locks are not held during a network call.
-- **Cookie sessions** (HttpOnly, `SameSite=Lax`, JSON-only bodies, CORS locked to the frontend) instead of JWT, because the browser's `EventSource`
-  cannot send an Authorization header. No CSRF tokens and no login rate limiting; a hosted deployment on different domains needs `SameSite=None; Secure`.
-- **Seeded images are generated SVG placeholders** (no uploads); admins can paste image URLs.
+- **Auth uses server-side cookie sessions, not JWT.** The session lives in Postgres and the browser holds only an HttpOnly cookie
+  (`SameSite=Lax`, 24-hour lifetime; JSON-only bodies, CORS locked to the frontend). A cookie also works with the browser's `EventSource`
+  (live bids), which cannot send an Authorization header, and a session can be revoked or its role changed at once. The cost: no CSRF tokens and
+  no login rate limiting, and a hosted deployment on different domains needs `SameSite=None; Secure`.
+- **Seeded images are placehold.co links** showing the product title (needs internet; no uploads); admins can paste image URLs.
 - **Unpaid wins never expire**; "emails" go to the console; prices are INR only.
 - **No vector index:** about 40 products need none; HNSW is the next step at scale.
 - **Free-tier AI:** model names and limits change, so they are configuration, calls are retried with backoff, and the app degrades instead of failing.
