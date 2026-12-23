@@ -1,10 +1,11 @@
-import { AppError, notFound } from '../utils/errors.js'
+import { notFound } from '../utils/errors.js'
 
+// Turns any unmatched URL into a 404.
 export const notFoundHandler = (_req, _res, next) => next(notFound('Route not found'))
 
-// eslint-disable-next-line no-unused-vars
+// Sends every error as JSON: known errors with their status and code, bad JSON as 400, anything else as a logged 500.
 export function errorHandler(err, _req, res, _next) {
-  if (err instanceof AppError) {
+  if (err.isAppError) {
     return res.status(err.status).json({
       error: { code: err.code, message: err.message, ...(err.details && { details: err.details }) },
     })

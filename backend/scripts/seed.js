@@ -1,8 +1,6 @@
-// Seed script. Users and categories are upserted. Catalogue and transactional data
-// (products, auctions, bids, carts, orders) are reset every run so that auction end
-// times are fresh, relative to *now*. Re-run `npm run db:seed` to restart the demo.
 import bcrypt from 'bcryptjs'
 import { pool } from '../src/db/pool.js'
+import { placeholderUrl } from '../src/utils/placeholderUrl.js'
 import { readFile } from 'node:fs/promises'
 import pgvector from 'pgvector'
 import { embeddingText, textHash } from '../src/ai/embeddingText.js'
@@ -17,7 +15,6 @@ const USERS = [
   { email: 'buyer2@marketplace.test', name: 'Priya Nair', role: 'buyer' },
 ]
 
-const placeholder = (title, cat, v) => `/api/placeholder?t=${encodeURIComponent(title)}&c=${cat}&v=${v}`
 const minutes = (n) => `${n} minutes`
 
 /** Precomputed vectors (made once by `npm run ai:embed`) so Similar items works without an API key. */
@@ -66,7 +63,7 @@ async function seed() {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
         [
           sellerId, catId(p.category), p.title, p.description, JSON.stringify(p.specs),
-          [placeholder(p.title, p.category, 1), placeholder(p.title, p.category, 2)],
+          [placeholderUrl(p.title, 1), placeholderUrl(p.title, 2)],
           p.listing_type, p.price ?? null, p.stock,
         ],
       )

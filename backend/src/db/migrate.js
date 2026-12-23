@@ -3,10 +3,6 @@ import { pool as defaultPool } from './pool.js'
 
 const MIGRATIONS_DIR = new URL('./migrations/', import.meta.url)
 
-/**
- * Applies every not-yet-applied `NNN_name.sql` file in ./migrations, in order.
- * Each file runs in its own transaction and is recorded in schema_migrations.
- */
 export async function runMigrations(pool = defaultPool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

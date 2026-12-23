@@ -1,5 +1,3 @@
-// `npm run ai:check` - one real call to each AI service. Prints PASS/FAIL, latencies and similarity scores.
-// It never prints the API key. Use the similarity numbers to choose ASSISTANT_MIN_SIMILARITY.
 import { z } from 'zod'
 import { aiStatus, getEmbeddings, getLlm } from '../src/ai/providers/index.js'
 import { generateStructured } from '../src/ai/structured.js'

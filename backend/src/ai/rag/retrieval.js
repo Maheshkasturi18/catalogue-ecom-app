@@ -1,6 +1,6 @@
 import pgvector from 'pgvector'
 import { pool } from '../../db/pool.js'
-import { AVAILABLE_SQL } from '../../repositories/productRepository.js'
+import { AVAILABLE_SQL } from '../../queries/product.js'
 
 /**
  * The closest AVAILABLE products to a query vector by cosine similarity (pgvector `<=>` is cosine distance,

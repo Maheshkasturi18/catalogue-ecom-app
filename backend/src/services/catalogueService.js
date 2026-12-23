@@ -1,8 +1,8 @@
-import * as repo from '../repositories/productRepository.js'
+import * as productQueries from '../queries/product.js'
 import { syncAuction } from './auctionService.js'
 import { notFound } from '../utils/errors.js'
 
-/** Shape shared by list cards and the detail page. */
+// Builds the auction summary shared by list cards and the detail page; Buy-Now disappears after the first bid.
 function auctionBlock(r) {
   if (!r.auction_id) return null
   return {
@@ -14,12 +14,11 @@ function auctionBlock(r) {
     current_bid: r.current_bid,
     bid_count: r.bid_count,
     buy_now_price: r.buy_now_price,
-    // Buy-Now disappears after the first bid (documented decision)
-    buy_now_available:
-      r.listing_type === 'auction_buynow' && r.bid_count === 0 && r.auction_status === 'open',
+    buy_now_available: r.listing_type === 'auction_buynow' && r.bid_count === 0 && r.auction_status === 'open',
   }
 }
 
+// Builds a product card; price is the fixed price (null for auctions) and display_price is whatever to show.
 const card = (r) => ({
   id: r.id,
   title: r.title,
@@ -27,16 +26,17 @@ const card = (r) => ({
   category: r.category,
   category_slug: r.category_slug,
   image: r.image,
-  price: r.price, // fixed price, null for auctions
-  display_price: r.display_price, // fixed price, or current bid / starting price
+  price: r.price,
+  display_price: r.display_price,
   stock: r.stock,
   auction: auctionBlock(r),
   created_at: r.created_at,
   server_time: r.server_time,
 })
 
+// Returns one page of product cards for the given search, filter and sort options.
 export async function listProducts(filters) {
-  const rows = await repo.searchProducts(filters)
+  const rows = await productQueries.searchProducts(filters)
   const total = rows[0]?.total ?? 0
   return {
     items: rows.map(card),
@@ -48,13 +48,13 @@ export async function listProducts(filters) {
   }
 }
 
+// Returns the product detail page data, closing the auction first if its time has passed.
 export async function getProduct(id) {
-  let r = await repo.findProductById(id)
+  let r = await productQueries.findProductById(id)
   if (!r) throw notFound('Product not found')
   if (r.auction_id) {
-    // Make sure an expired auction shows as closed even if the background job is late
     await syncAuction(r.auction_id)
-    r = await repo.findProductById(id)
+    r = await productQueries.findProductById(id)
   }
   return {
     ...card({ ...r, image: r.images[0], display_price: r.price ?? r.current_bid ?? r.starting_price }),
@@ -63,20 +63,16 @@ export async function getProduct(id) {
     images: r.images,
     seller_name: r.seller_name,
     auction: r.auction_id
-      ? {
-          ...auctionBlock(r),
-          min_increment: r.min_increment,
-          next_min_bid: r.next_min_bid,
-          reserve_met: r.reserve_met,
-        }
+      ? { ...auctionBlock(r), min_increment: r.min_increment, next_min_bid: r.next_min_bid, reserve_met: r.reserve_met }
       : null,
     server_time: r.server_time,
   }
 }
 
-export const listCategories = () => repo.listCategories()
+// Lists the categories with their product counts.
+export const listCategories = () => productQueries.listCategories()
 
-/** Product cards for a list of ids (used by Similar items and the assistant). */
+// Returns product cards for the given ids, used by Similar items and the assistant.
 export async function cardsByIds(ids) {
-  return (await repo.getCardsByIds(ids)).map(card)
+  return (await productQueries.getCardsByIds(ids)).map(card)
 }

@@ -1,13 +1,6 @@
 import { createHash } from 'node:crypto'
 import { finalizeVector } from '../../vectors.js'
 
-/**
- * TEST-ONLY providers. They are deterministic stand-ins so tests can run without a network or a key.
- * The factory in ../index.js refuses to build them outside NODE_ENV=test, so the running app can
- * never serve fake "AI" output.
- */
-
-/** Bag-of-words hashing: texts that share words get similar vectors, which is enough to test retrieval. */
 export class FakeEmbeddings {
   constructor({ dimensions = 768 } = {}) {
     this.name = 'fake'

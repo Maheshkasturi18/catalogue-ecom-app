@@ -1,10 +1,8 @@
 import { Router } from 'express'
-import * as catalogue from '../services/catalogueService.js'
+import * as category from '../controllers/category.js'
 
 const router = Router()
 
-router.get('/', async (_req, res) => {
-  res.json({ items: await catalogue.listCategories() })
-})
+router.get('/', category.listCategories)
 
 export default router

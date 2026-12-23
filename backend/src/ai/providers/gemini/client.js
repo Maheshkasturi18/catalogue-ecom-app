@@ -3,11 +3,6 @@ import { AiError, AiNotConfiguredError } from '../../errors.js'
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504])
 
-/**
- * The ONLY place that knows how to talk HTTP to Gemini. If Google changes the request shape,
- * this and the two provider files next to it are all that need to change.
- * The key travels in a header, never in the URL, and is never put in an error message.
- */
 export async function geminiPost(path, body, { timeoutMs }) {
   const { apiKey, baseUrl } = config.ai.gemini
   if (!apiKey) throw new AiNotConfiguredError('GEMINI_API_KEY is not set')

@@ -1,15 +1,10 @@
 import { runDueTransitions } from '../services/auctionService.js'
 
-/**
- * Every second, opens auctions whose start time has passed and closes expired ones.
- * It works purely from database state, so a restart loses nothing, and it is safe to run
- * twice (or alongside the lazy checks) because every update is guarded by the auction status.
- * Returns a function that stops it.
- */
+// Every second opens auctions that have started and closes expired ones; returns a function that stops it.
 export function startAuctionCloser({ intervalMs = 1000 } = {}) {
   let running = false
   const timer = setInterval(async () => {
-    if (running) return // never overlap two runs
+    if (running) return
     running = true
     try {
       await runDueTransitions()
