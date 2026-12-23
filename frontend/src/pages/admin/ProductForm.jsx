@@ -184,7 +184,7 @@ export default function ProductForm() {
           <textarea className={`${field} font-mono`} rows={4} value={form.specs} onChange={set('specs')} />
         </label>
         <label className="block text-sm font-medium">
-          Image URLs <span className="font-normal text-gray-500">(one per line; leave empty for generated placeholders)</span>
+          Image URLs <span className="font-normal text-gray-500">(one per line; leave empty for a placeholder image)</span>
           <textarea className={`${field} font-mono`} rows={3} value={form.images} onChange={set('images')} />
         </label>
         {editing && (

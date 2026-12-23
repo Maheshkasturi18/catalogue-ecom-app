@@ -9,7 +9,7 @@ const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/
 export default function BidPanel({ auction, offsetMs, justExtended, onBid }) {
   const { user } = useAuth()
   const [typed, setTyped] = useState(null) // null = follow the suggested minimum
-  const [message, setMessage] = useState(null) // { kind: 'error' | 'ok', text }
+  const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const key = useRef(crypto.randomUUID())
 
@@ -18,16 +18,15 @@ export default function BidPanel({ auction, offsetMs, justExtended, onBid }) {
 
   async function submit(e) {
     e.preventDefault()
-    setMessage(null)
-    if (!AMOUNT.test(value.trim())) return setMessage({ kind: 'error', text: 'Enter a valid amount, e.g. 6500 or 6500.50' })
+    setError(null)
+    if (!AMOUNT.test(value.trim())) return setError('Enter a valid amount, e.g. 6500 or 6500.50')
     setBusy(true)
     try {
-      const res = await onBid(value.trim(), key.current)
+      await onBid(value.trim(), key.current)
       key.current = crypto.randomUUID() // next attempt is a new bid
       setTyped(null)
-      setMessage({ kind: 'ok', text: res.extended ? 'Bid placed. Time was added (anti-sniping).' : 'Bid placed. You are the highest bidder.' })
     } catch (err) {
-      setMessage({ kind: 'error', text: err.message }) // same key is kept, so a network retry cannot double-bid
+      setError(err.message) // same key is kept, so a network retry cannot double-bid
     } finally {
       setBusy(false)
     }
@@ -87,6 +86,10 @@ export default function BidPanel({ auction, offsetMs, justExtended, onBid }) {
           <p className="text-sm text-gray-600">Sellers and admins cannot bid on listings.</p>
         ) : !open ? (
           <p className="text-sm text-gray-600">Bidding opens when the auction starts.</p>
+        ) : auction.you_are_highest ? (
+          <p data-testid="leading-notice" className="rounded bg-emerald-50 p-2 text-sm font-medium text-emerald-800">
+            You are the highest bidder. You can bid again if someone outbids you.
+          </p>
         ) : (
           <form onSubmit={submit} className="space-y-2">
             <label className="block text-sm font-medium" htmlFor="bid-amount">
@@ -107,11 +110,7 @@ export default function BidPanel({ auction, offsetMs, justExtended, onBid }) {
                 {busy ? 'Bidding…' : 'Place bid'}
               </button>
             </div>
-            {message && (
-              <p role="status" className={`text-sm ${message.kind === 'error' ? 'text-red-600' : 'text-emerald-700'}`}>
-                {message.text}
-              </p>
-            )}
+            {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           </form>
         )}
       </div>
