@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash } from 'crypto'
 import { finalizeVector } from '../../vectors.js'
 
 export class FakeEmbeddings {

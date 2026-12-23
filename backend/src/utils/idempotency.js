@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomUUID } from 'crypto'
 import { badRequest } from './errors.js'
 
 // Reads the Idempotency-Key header (one per attempt, so a double click or retry cannot repeat it), or makes one up.

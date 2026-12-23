@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomUUID } from 'crypto'
 import { resetDb } from './db.js'
 import { createAuction, createCategory, createUser } from './factories.js'
 import { loginAgent } from './server.js'

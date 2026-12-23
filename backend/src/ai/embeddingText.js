@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto'
+import { createHash } from 'crypto'
 
-/** The text that represents a product to the embedding model: title, category, description and specs. */
+// The text a product is embedded from
 export function embeddingText({ title, category, description = '', specs = {} }) {
   const specText = Object.entries(specs ?? {}).map(([k, v]) => `${k}: ${v}`).join('; ')
   return [`${title}.`, `Category: ${category}.`, description, specText && `Specifications: ${specText}.`].filter(Boolean).join(' ')
 }
 
-/** Short fingerprint of that text, stored next to precomputed vectors to detect stale ones. */
+// Fingerprint of that text, used to detect stale precomputed vectors
 export const textHash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16)

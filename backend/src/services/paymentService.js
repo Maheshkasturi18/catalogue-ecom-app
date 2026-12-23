@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomUUID } from 'crypto'
 
 // Mock payment gateway that succeeds unless a decline is simulated; a real provider could replace it behind this one function.
 export async function charge({ amount, simulateFailure = false }) {

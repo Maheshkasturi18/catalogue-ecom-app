@@ -1,22 +1,20 @@
 import { config } from '../../../config/index.js'
-import { AiError } from '../../errors.js'
+import { aiError } from '../../errors.js'
 import { finalizeVector } from '../../vectors.js'
 import { geminiPost } from './client.js'
 
-const BATCH = 20 // texts per request: small enough for any plausible limit, and free-tier friendly
+const BATCH = 20 // texts per request, free-tier friendly
+const MAX_ATTEMPTS = 3
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-/**
- * Embedding provider. kind = 'document' (a product) or 'query' (what the shopper typed).
- * gemini-embedding-001 takes a task type; gemini-embedding-2 does not, and expects a text prefix instead.
- */
+// kind is 'document' (a product) or 'query' (the shopper's words)
 export class GeminiEmbeddings {
   constructor({ model = config.ai.embedding.model, dimensions = config.ai.embedding.dimensions, timeoutMs = config.ai.embedding.timeoutMs } = {}) {
     this.name = 'gemini'
     this.model = model
     this.dimensions = dimensions
     this.timeoutMs = timeoutMs
-    this.usesPrefixes = /embedding-2/.test(model)
+    this.usesPrefixes = /embedding-2/.test(model) // embedding-2 takes a text prefix, not a task type
   }
 
   #request(text, kind) {
@@ -36,14 +34,13 @@ export class GeminiEmbeddings {
           { requests: texts.map((t) => this.#request(t, kind)) },
           { timeoutMs: this.timeoutMs },
         )
-        const out = json.embeddings
-        if (!Array.isArray(out) || out.length !== texts.length) {
-          throw new AiError('Gemini returned an unexpected number of embeddings', { code: 'AI_BAD_EMBEDDING' })
+        if (!Array.isArray(json.embeddings) || json.embeddings.length !== texts.length) {
+          throw aiError('Gemini returned an unexpected number of embeddings', { code: 'AI_BAD_EMBEDDING' })
         }
-        return out.map((e) => finalizeVector(e.values, this.dimensions))
+        return json.embeddings.map((e) => finalizeVector(e.values, this.dimensions))
       } catch (err) {
-        // Free tiers rate-limit: back off and try again a couple of times
-        if (!(err instanceof AiError) || !err.retryable || attempt >= 3) throw err
+        // Rate limits and server errors: wait 1s, then 2s
+        if (!err.retryable || attempt >= MAX_ATTEMPTS) throw err
         await sleep(1000 * 2 ** (attempt - 1))
       }
     }
