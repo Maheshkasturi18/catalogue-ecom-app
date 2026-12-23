@@ -65,9 +65,39 @@ describe('bid amount rules', () => {
     expect((await bid(w.agent2, w.auctionId, '1100.10')).status).toBe(201)
   })
 
-  it('lets the highest bidder raise their own bid', async () => {
+  it('does not let the highest bidder outbid themselves', async () => {
     await bid(w.agent1, w.auctionId, '1000')
-    expect((await bid(w.agent1, w.auctionId, '1100')).status).toBe(201)
+    const res = await bid(w.agent1, w.auctionId, '1100')
+    expect(res.status).toBe(409)
+    expect(res.body.error.code).toBe('ALREADY_HIGHEST_BIDDER')
+    const row = await getAuctionRow(w.auctionId)
+    expect(row.current_bid).toBe('1000.00')
+    expect(row.bid_count).toBe(1)
+  })
+
+  it('lets a bidder bid again once someone else has outbid them', async () => {
+    await bid(w.agent1, w.auctionId, '1000')
+    await bid(w.agent2, w.auctionId, '1100')
+    expect((await bid(w.agent1, w.auctionId, '1200')).status).toBe(201)
+  })
+
+  it('accepts only one of two parallel bids from the same user (different keys)', async () => {
+    const results = await Promise.all([
+      bid(w.agent1, w.auctionId, '1000').then((r) => r),
+      bid(w.agent1, w.auctionId, '1100').then((r) => r),
+    ])
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409])
+    expect(await getBidRows(w.auctionId)).toHaveLength(1)
+  })
+
+  it('still answers a retry of the leader\'s own accepted bid with the same result', async () => {
+    const key = randomUUID()
+    const first = await bid(w.agent1, w.auctionId, '1000', key)
+    const retry = await bid(w.agent1, w.auctionId, '1000', key)
+    expect(first.status).toBe(201)
+    expect(retry.status).toBe(200) // a replay is answered with 200, not a second 201
+    expect(retry.body.replayed).toBe(true)
+    expect(await getBidRows(w.auctionId)).toHaveLength(1)
   })
 })
 
@@ -239,12 +269,16 @@ describe('concurrent bids (the row lock)', () => {
     const stored = (await getBidRows(w.auctionId)).map((b) => Number(b.amount))
     const row = await getAuctionRow(w.auctionId)
 
-    expect(row.current_bid).toBe('1900.00') // the highest amount always wins, whatever the arrival order
+    // the auction always shows the highest accepted bid (a leader's own higher bid is rejected, so it is not always 1900)
+    expect(Number(row.current_bid)).toBe(Math.max(...stored))
     expect(stored).toHaveLength(accepted.length) // every 201 is stored, nothing else is
     expect(row.bid_count).toBe(stored.length)
     // in the order they were committed, each accepted bid beat the previous by at least the increment
     stored.forEach((v, i) => i > 0 && expect(v).toBeGreaterThanOrEqual(stored[i - 1] + 100))
     expect(new Set(stored).size).toBe(stored.length) // no duplicate amounts
+    // and nobody was accepted twice in a row (the leader cannot outbid themselves)
+    const bidders = (await getBidRows(w.auctionId)).map((b) => b.bidder_id)
+    bidders.forEach((id, i) => i > 0 && expect(id).not.toBe(bidders[i - 1]))
   })
 
   it('the database itself refuses a duplicate amount even if the application were wrong', async () => {
