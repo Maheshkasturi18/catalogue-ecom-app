@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { pool as defaultPool } from './pool.js'
 
 const MIGRATIONS_DIR = new URL('./migrations/', import.meta.url)

@@ -1,4 +1,4 @@
-import http from 'http'
+import http from 'node:http'
 import request from 'supertest'
 import { createApp } from '../../src/app.js'
 import { PASSWORD } from './factories.js'

@@ -1,46 +1,44 @@
 import { config } from '../../../config/index.js'
-import { aiError } from '../../errors.js'
-import { finalizeVector } from '../../vectors.js'
-import { geminiPost } from './client.js'
+import { AiError, AiNotConfiguredError } from '../../errors.js'
 
-const BATCH = 20 // texts per request, free-tier friendly
-const MAX_ATTEMPTS = 3
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const RETRYABLE = new Set([429, 500, 502, 503, 504])
 
-// kind is 'document' (a product) or 'query' (the shopper's words)
-export function createGeminiEmbeddings({ model = config.ai.embedding.model, dimensions = config.ai.embedding.dimensions, timeoutMs = config.ai.embedding.timeoutMs } = {}) {
-  const usesPrefixes = /embedding-2/.test(model) // embedding-2 takes a text prefix, not a task type
+export async function geminiPost(path, body, { timeoutMs }) {
+  const { apiKey, baseUrl } = config.ai.gemini
+  if (!apiKey) throw new AiNotConfiguredError('GEMINI_API_KEY is not set')
 
-  function toRequest(text, kind) {
-    const base = { model: `models/${model}`, outputDimensionality: dimensions }
-    if (usesPrefixes) {
-      const input = kind === 'query' ? `task: search result | query: ${text}` : `title: none | text: ${text}`
-      return { ...base, content: { parts: [{ text: input }] } }
-    }
-    return { ...base, content: { parts: [{ text }] }, taskType: kind === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT' }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let res, text
+  try {
+    res = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+    text = await res.text()
+  } catch (err) {
+    if (err.name === 'AbortError') throw new AiError(`Gemini did not answer within ${timeoutMs} ms`, { code: 'AI_TIMEOUT' })
+    throw new AiError(`Could not reach Gemini: ${err.message}`, { code: 'AI_NETWORK', retryable: true })
+  } finally {
+    clearTimeout(timer)
   }
 
-  async function embedBatch(texts, kind) {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const json = await geminiPost(`/models/${model}:batchEmbedContents`, { requests: texts.map((t) => toRequest(t, kind)) }, { timeoutMs })
-        if (!Array.isArray(json.embeddings) || json.embeddings.length !== texts.length) {
-          throw aiError('Gemini returned an unexpected number of embeddings', { code: 'AI_BAD_EMBEDDING' })
-        }
-        return json.embeddings.map((e) => finalizeVector(e.values, dimensions))
-      } catch (err) {
-        // Rate limits and server errors: wait 1s, then 2s
-        if (!err.retryable || attempt >= MAX_ATTEMPTS) throw err
-        await sleep(1000 * 2 ** (attempt - 1))
-      }
-    }
+  let json = null
+  try {
+    json = JSON.parse(text)
+  } catch {
+    /* not JSON */
   }
-
-  async function embed(texts, { kind = 'document' } = {}) {
-    const vectors = []
-    for (let i = 0; i < texts.length; i += BATCH) vectors.push(...(await embedBatch(texts.slice(i, i + BATCH), kind)))
-    return vectors
+  if (!res.ok) {
+    const detail = json?.error?.message ?? text.slice(0, 200)
+    throw new AiError(`Gemini returned ${res.status}: ${detail}`, {
+      code: res.status === 429 ? 'AI_RATE_LIMITED' : 'AI_HTTP',
+      status: res.status,
+      retryable: RETRYABLE.has(res.status),
+    })
   }
-
-  return { name: 'gemini', model, dimensions, embed }
+  if (!json) throw new AiError('Gemini returned a response that is not JSON', { code: 'AI_HTTP', retryable: true })
+  return json
 }

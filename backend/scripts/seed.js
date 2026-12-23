@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs'
 import { pool } from '../src/db/pool.js'
 import { placeholderUrl } from '../src/utils/placeholderUrl.js'
-import { readFile } from 'fs/promises'
+import { readFile } from 'node:fs/promises'
 import pgvector from 'pgvector'
 import { embeddingText, textHash } from '../src/ai/embeddingText.js'
 import { CATEGORIES, PRODUCTS } from './seedData.js'

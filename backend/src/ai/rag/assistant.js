@@ -1,12 +1,12 @@
 import { config } from '../../config/index.js'
 import { cardsByIds, listProducts } from '../../services/catalogueService.js'
+import { AiError } from '../errors.js'
 import { getEmbeddings, getLlm } from '../providers/index.js'
 import { generateStructured } from '../structured.js'
 import { SYSTEM_PROMPT, assistantReply, buildPrompt } from './prompt.js'
 import { catalogueHasEmbeddings, retrieveProducts } from './retrieval.js'
 
 const MAX_HISTORY_TURNS = 4
-const MAX_SHOWN = 3 // product cards per answer; keep in step with SYSTEM_PROMPT
 const STOPWORDS = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'what', 'which', 'have', 'has', 'are', 'you', 'can', 'any', 'some', 'show', 'need', 'want', 'looking', 'find', 'under', 'about', 'please', 'something', 'good', 'best'])
 
 const MESSAGES = {
@@ -16,63 +16,71 @@ const MESSAGES = {
   grounded: 'Here are the closest matches from our catalogue.',
 }
 
-// Search all keywords together first, then one at a time, until we have enough
+/** Plain keyword search used when the AI cannot be reached. Natural sentences rarely match as a whole, so try the words. */
 async function keywordFallback(message) {
   const words = [...new Set((message.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !STOPWORDS.has(w)))].slice(0, 4)
-  const queries = words.length > 1 ? [words.join(' '), ...words] : words
-  const found = new Map()
-  for (const q of queries) {
+  const seen = new Map()
+  const attempts = words.length > 1 ? [words.join(' '), ...words] : words
+  for (const q of attempts) {
     const { items } = await listProducts({ q, sort: 'relevance', page: 1, limit: 6 })
-    for (const item of items) found.set(item.id, item)
-    if (found.size >= MAX_SHOWN) break
+    for (const item of items) if (!seen.has(item.id)) seen.set(item.id, item)
+    if (seen.size >= 6) break
   }
-  return [...found.values()].slice(0, MAX_SHOWN)
+  return [...seen.values()].slice(0, 6)
 }
 
-async function fallback(message, reason, retrieved = []) {
+async function fallback(message, reason, retrieved) {
   console.warn(`Assistant fell back to non-AI results: ${reason}`)
-  const products = retrieved.length ? await cardsByIds(retrieved.slice(0, MAX_SHOWN).map((p) => p.id)) : await keywordFallback(message)
+  const products = retrieved?.length ? await cardsByIds(retrieved.slice(0, 6).map((p) => p.id)) : await keywordFallback(message)
   return { mode: 'fallback', reason, answer: products.length ? MESSAGES.unavailable : MESSAGES.unavailableNone, products }
 }
 
-const errorCode = (err, otherwise) => (err.isAiError ? err.code : otherwise)
-
-// RAG: embed the question, retrieve products, ask the model, check its ids, build cards from the DB
+/**
+ * Shopping assistant (RAG):
+ *  1. embed the question  2. retrieve available products from pgvector  3. nothing relevant -> say so, no LLM call
+ *  4. ask the model for {answer, product_ids} using only the retrieved products as context
+ *  5. validate the JSON, and verify EVERY id was in the retrieved set  6. build cards from the database
+ *  7. on any AI failure, fall back to retrieved/keyword results so the page still works.
+ */
 export async function chat({ message, history = [] }) {
+  const turns = history.slice(-MAX_HISTORY_TURNS)
+
   let retrieved
   try {
     const [vector] = await getEmbeddings().embed([message], { kind: 'query' })
-    const { topK: limit, minSimilarity } = config.ai.assistant
-    retrieved = await retrieveProducts(vector, { limit, minSimilarity })
+    retrieved = await retrieveProducts(vector, { limit: config.ai.assistant.topK, minSimilarity: config.ai.assistant.minSimilarity })
   } catch (err) {
-    return fallback(message, errorCode(err, 'RETRIEVAL_FAILED'))
+    return fallback(message, err instanceof AiError ? err.code : 'RETRIEVAL_FAILED', null)
   }
 
-  if (retrieved.length === 0) {
-    // Without any vectors, "no match" would be misleading
-    if (!(await catalogueHasEmbeddings())) return fallback(message, 'NO_EMBEDDINGS')
-    return { mode: 'no_match', answer: MESSAGES.noMatch, products: [] }
-  }
+  // No product has a vector yet (e.g. before `npm run ai:embed`): semantic search cannot say anything, so use keywords
+  if (retrieved.length === 0 && !(await catalogueHasEmbeddings())) return fallback(message, 'NO_EMBEDDINGS', null)
+
+  // Nothing relevant: be honest instead of forcing an answer, and do not spend an LLM call
+  if (retrieved.length === 0) return { mode: 'no_match', answer: MESSAGES.noMatch, products: [] }
 
   let reply
   try {
     reply = await generateStructured(getLlm(), {
       system: SYSTEM_PROMPT,
-      prompt: buildPrompt({ question: message, history: history.slice(-MAX_HISTORY_TURNS), products: retrieved }),
+      prompt: buildPrompt({ question: message, history: turns, products: retrieved }),
       schema: assistantReply,
     })
   } catch (err) {
-    return fallback(message, errorCode(err, 'LLM_FAILED'), retrieved)
+    return fallback(message, err instanceof AiError ? err.code : 'LLM_FAILED', retrieved)
   }
 
-  // Grounding check: any id we did not retrieve means the model's text cannot be trusted
+  // Grounding check: the model may only point at products we retrieved. Anything else (invented id, or a real
+  // product that was not in the context) means we cannot trust its text either, so we drop the answer.
   const allowed = new Set(retrieved.map((p) => p.id))
   const ids = [...new Set(reply.product_ids)]
-  if (ids.some((id) => !allowed.has(id))) {
-    console.warn('Assistant reply referenced products outside the retrieved set; discarding its text')
-    const safeIds = [...new Set([...ids.filter((id) => allowed.has(id)), ...allowed])].slice(0, MAX_SHOWN)
-    return { mode: 'grounded_fallback', reason: 'ungrounded_answer', answer: MESSAGES.grounded, products: await cardsByIds(safeIds) }
+  const invalid = ids.filter((id) => !allowed.has(id))
+  if (invalid.length > 0) {
+    console.warn(`Assistant reply referenced ${invalid.length} product id(s) outside the retrieved set; discarding its text`)
+    const products = await cardsByIds(ids.filter((id) => allowed.has(id)).concat(retrieved.map((p) => p.id)).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3))
+    return { mode: 'grounded_fallback', reason: 'ungrounded_answer', answer: MESSAGES.grounded, products }
   }
 
-  return { mode: 'ai', answer: reply.answer, products: await cardsByIds(ids.slice(0, MAX_SHOWN)) } // prices come from the DB, never the model
+  const products = await cardsByIds(ids) // prices, stock and bids come from the database, never from the model
+  return { mode: 'ai', answer: reply.answer, products }
 }

@@ -1,20 +1,25 @@
-// AI provider errors. `retryable` means a quick second attempt may work.
-export function aiError(
-  message,
-  { code = "AI_ERROR", status, retryable = false } = {},
-) {
-  return Object.assign(new Error(message), {
-    name: "AiError",
-    isAiError: true,
-    code,
-    status,
-    retryable,
-  });
+/** Anything that goes wrong talking to an AI provider. `retryable` = a quick second attempt may work. */
+export class AiError extends Error {
+  constructor(message, { code = 'AI_ERROR', status, retryable = false } = {}) {
+    super(message)
+    this.name = 'AiError'
+    this.code = code
+    this.status = status
+    this.retryable = retryable
+  }
 }
 
-export const notConfiguredError = (message = "AI is not configured") =>
-  aiError(message, { code: "AI_NOT_CONFIGURED" });
+export class AiNotConfiguredError extends AiError {
+  constructor(message = 'AI is not configured') {
+    super(message, { code: 'AI_NOT_CONFIGURED' })
+    this.name = 'AiNotConfiguredError'
+  }
+}
 
-// The model answered, but the output is unusable
-export const outputError = (message) =>
-  aiError(message, { code: "AI_BAD_OUTPUT", retryable: true });
+/** The model answered, but not with usable output (blocked, truncated, invalid JSON, wrong shape). */
+export class AiOutputError extends AiError {
+  constructor(message) {
+    super(message, { code: 'AI_BAD_OUTPUT', retryable: true })
+    this.name = 'AiOutputError'
+  }
+}

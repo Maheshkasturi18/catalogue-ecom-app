@@ -1,4 +1,4 @@
-import { writeFile } from 'fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { config } from '../src/config/index.js'
 import { embeddingText, textHash } from '../src/ai/embeddingText.js'
 import { getEmbeddings } from '../src/ai/providers/index.js'
