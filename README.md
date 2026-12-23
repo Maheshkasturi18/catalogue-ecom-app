@@ -344,20 +344,45 @@ The row lock and the `clock_timestamp()` choice were also **mutation-checked** (
 
 ## Trade-offs and known limitations
 
-- **One API process:** the event bus and the chat rate limiter (`express-rate-limit`'s in-memory store) are per process (documented upgrade path above).
-- **Payment inside a DB transaction** is fine for a mock; a real gateway needs reservation + webhook so locks are not held during a network call.
-- **Auth uses server-side cookie sessions, not JWT.** The session lives in Postgres and the browser holds only an HttpOnly cookie
-  (`SameSite=Lax`, 24-hour lifetime; JSON-only bodies, CORS locked to the frontend). A cookie also works with the browser's `EventSource`
-  (live bids), which cannot send an Authorization header, and a session can be revoked or its role changed at once. The cost: no CSRF tokens and
-  no login rate limiting, and a hosted deployment on different domains needs `SameSite=None; Secure`.
-- **Seeded images are placehold.co links** showing the product title (needs internet; no uploads); admins can paste image URLs.
-- **Unpaid wins never expire**; "emails" go to the console; prices are INR only.
-- **No vector index:** about 40 products need none; HNSW is the next step at scale.
-- **Free-tier AI:** model names and limits change, so they are configuration, calls are retried with backoff, and the app degrades instead of failing.
+**Design decisions**
+- **One row lock per auction (pessimistic) instead of optimistic retries.** Bids on the same auction are handled one at a time, which keeps the rules simple and
+  correct. The cost is that one auction cannot process bids in parallel, which is fine because an auction is a single hot row.
+- **Cookie sessions instead of JWT.** The session lives in Postgres and the browser holds only an HttpOnly cookie (`SameSite=Lax`, 24-hour lifetime). A cookie works with the
+  browser's `EventSource` (live bids), which cannot send an Authorization header, and a session can be revoked or its role changed at once. The cost: no CSRF tokens and no login rate limiting.
+- **The highest bidder cannot bid again** until someone outbids them. Without proxy bidding, rebidding only raises their own price and could be used to keep extending the end time.
+- **The mock payment runs inside the database transaction.** That is simple and safe for a mock; a real gateway needs a reservation step and a webhook so locks are not held during a network call.
+
+**Known gaps**
+- **Any admin can edit any listing.** There is no per-seller ownership check yet.
+- **Security basics are missing:** no CSRF tokens and no login rate limiting; a hosted deployment on different domains would also need `SameSite=None; Secure`.
+- **Tests cover only the bidding rules** (bidding, closing, live updates, Buy-Now). Checkout, cart, auth, admin and the AI features have no automated tests.
+- **Anti-sniping has no cap**, so late bids can keep extending an auction, and idempotency keys are never cleaned up. Unpaid wins never expire.
+- **Emails are only printed to the API console**, and product images are placeholder links from a third-party service (`placehold.co`, needs internet). There is no image upload; admins can paste image URLs.
+- **Prices are in INR only.**
+
+**AI and search**
+- Assistant answers are grounded in the catalogue (real products, prices read from the database, invented ids rejected), but their quality depends on the model. Vague questions can
+  still return loosely related picks, and I did not run a formal accuracy evaluation.
+- It answers by meaning, so numeric or aggregate questions ("the cheapest item", "under 5000") are not understood; use the sort and search box.
+- The free-tier Gemini models limit speed and quota, so calls are batched, retried and rate-limited, and the app falls back to keyword results when a call fails.
+- Product vectors are stored in Postgres (`products.embedding`), and the seed vectors are also committed as `backend/scripts/seedEmbeddings.json` so the app works without an API key.
+  There is no vector index: Postgres compares every product, which is fine for about 40 products.
+- Search uses Postgres full-text search and substring matching. It does not understand synonyms or phrases like "under 50k".
+
+**Scale**
+- One API process: the event bus for live bids and the chat rate limiter are in memory, so they only work on a single server.
+- The app has not been load-tested with many simultaneous users.
 
 ## With one more week
 
-Proxy bidding · Postgres `LISTEN/NOTIFY` or Redis pub/sub for several API processes · natural-language search that turns
-"red leather sofa under 50k" into filters plus a semantic match · seller listing assistant and bid/price guidance · hybrid (keyword + vector)
-search with an HNSW index · unpaid-win expiry and relist · image upload · product Q&A · login rate limiting and CSRF tokens ·
-browser end-to-end tests · a hosted demo · a local-LLM (Ollama) comparison for latency and quality.
+In order of priority:
+
+1. **Proxy bidding.** A buyer sets a maximum and the system bids for them, reusing the same row lock.
+2. **Tests and CI.** Cover checkout, cart, auth and admin, and add a CI workflow that runs lint and tests on every push.
+3. **Close the security gaps.** Per-seller ownership checks, CSRF protection and login rate limiting.
+4. **Load test the bid path** with many simultaneous bidders, and publish the results.
+5. **Notifications.** Outbid and winner emails sent through a small job queue, and expiry for unpaid wins.
+6. **Search and AI.** An HNSW vector index, hybrid keyword and vector search, natural-language queries such as "red leather sofa under 50k", a seller listing assistant and price guidance.
+7. **Release process.** A hosted demo with automated deploys, feature branches merged through pull requests, and a versioned API (`/api/v1`).
+
+After that: a real payment gateway with webhooks, image upload, Redis so live bids work across several servers, and a better UI/UX.
