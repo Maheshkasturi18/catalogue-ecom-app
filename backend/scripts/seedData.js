@@ -241,6 +241,58 @@ export const PRODUCTS = [
       Condition: "Good, patina intact",
     },
   ),
+  fixed(
+    "Ergonomic Office Chair with Lumbar Support",
+    "home-kitchen",
+    7999,
+    18,
+    "Mesh-back office chair with adjustable lumbar support, headrest and 4D armrests. Tilt lock and smooth-rolling casters for long work days at a desk.",
+    {
+      Material: "Mesh and nylon",
+      "Seat height": "44-54 cm",
+      "Weight limit": "120 kg",
+      Warranty: "2 years",
+    },
+  ),
+  fixed(
+    "Height-Adjustable Standing Desk",
+    "home-kitchen",
+    18999,
+    9,
+    "Electric sit-stand desk with a 140 x 70 cm top and memory presets. Quiet dual-motor lift for home offices and workspaces.",
+    {
+      Top: "140 x 70 cm",
+      Height: "72-120 cm",
+      Motor: "Dual, quiet",
+      Load: "80 kg",
+    },
+  ),
+  fixed(
+    "LED Desk Lamp with Wireless Charger",
+    "home-kitchen",
+    1799,
+    40,
+    "Dimmable LED desk lamp with three colour temperatures and a Qi wireless charging base. Eye-friendly light for study and office desks.",
+    {
+      Power: "12 W",
+      Modes: "3 colour temperatures, 5 brightness levels",
+      Charging: "10 W Qi wireless",
+      Cable: "USB-C",
+    },
+  ),
+  fixed(
+    "Monitor Stand with Storage Drawer",
+    "home-kitchen",
+    1299,
+    30,
+    "Bamboo monitor riser with a pull-out drawer for stationery. Lifts the screen to eye level and keeps the desk tidy.",
+    {
+      Material: "Bamboo",
+      Size: "50 x 25 cm",
+      Height: "10 cm",
+      "Weight limit": "20 kg",
+    },
+  ),
 
   // ---------------------------------------------------------------- Fashion
   fixed(

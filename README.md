@@ -7,6 +7,10 @@ the catalogue: a **shopping assistant** (RAG over the catalogue) and **similar i
 **Stack:** React + Vite + Tailwind CSS (frontend) · Node.js + Express 5 (backend) · PostgreSQL 17 + pgvector (Docker) ·
 Server-Sent Events for live bids · Gemini for chat and embeddings · Vitest + supertest (real Postgres) for tests.
 
+**Contents:** [Run it](#run-it-about-3-minutes) · [Features](#features) · [Architecture](#architecture) ·
+[Data model](#data-model) · [Concurrent bids](#how-concurrent-bids-are-handled) · [AI features](#ai-features) ·
+[API](#api-overview) · [Tests](#tests) · [Trade-offs](#trade-offs-and-known-limitations) · [One more week](#with-one-more-week)
+
 | Folder | What it is |
 |---|---|
 | `frontend/` | React single-page app (dev server on http://localhost:5173, proxies `/api`) |
@@ -44,7 +48,7 @@ Public signup always creates a **buyer**; a client can never choose the admin ro
 
 ### The seed (re-runnable)
 
-`npm --prefix backend run db:seed` creates **37 products in 5 categories** (23 fixed price, 14 auctions; 6 of those
+`npm --prefix backend run db:seed` creates **41 products in 5 categories** (27 fixed price, 14 auctions; 6 of those
 with Buy-Now), some auctions with existing bids, one scheduled auction, one out-of-stock item and one with a single
 unit (handy for checkout demos). **Three auctions end within 10 minutes of seeding** (about 4, 7 and 9 minutes) so a
 reviewer can watch auctions close live.
@@ -55,18 +59,31 @@ reviewer can watch auctions close live.
 ### AI features need a key (optional)
 
 The whole app works without one: **Similar items** uses vectors that are committed in
-`backend/scripts/seedEmbeddings.json`, and the assistant falls back to keyword search. For real assistant answers:
+`backend/scripts/seedEmbeddings.json`, and the assistant falls back to keyword search. For real assistant answers,
+create `backend/.env` from the template and set your key (free key: https://aistudio.google.com/apikey):
 
 ```powershell
-Copy-Item backend\.env.example backend\.env      # macOS/Linux: cp backend/.env.example backend/.env
-# edit backend/.env and set GEMINI_API_KEY=...   (free key: https://aistudio.google.com/apikey)
-npm --prefix backend run ai:check                # one real call to each service: prints PASS/FAIL, never the key
+Copy-Item backend\.env.example backend\.env
 ```
 
-`backend/.env` is git-ignored; only `backend/.env.example` (placeholders) is committed. The API restarts itself when
-`.env` changes, and `http://localhost:4000/api/health` shows the AI status (`ai.llm.ready: true` once the key is loaded).
-After adding **new products** run `npm --prefix backend run ai:embed -- --db` to embed them (admin-created and
-edited listings are embedded automatically). To regenerate the committed vectors: `npm --prefix backend run ai:embed`.
+```bash
+# macOS / Linux
+cp backend/.env.example backend/.env
+```
+
+Then edit `backend/.env`, set `GEMINI_API_KEY=...`, and check it with one real call to each service
+(prints PASS/FAIL, never the key):
+
+```powershell
+npm --prefix backend run ai:check
+```
+
+- `backend/.env` is git-ignored; only `backend/.env.example` (placeholders) is committed.
+- The API restarts itself when `.env` changes. `http://localhost:4000/api/health` shows the AI status
+  (`ai.llm.ready: true` once the key is loaded).
+- After adding **new products**, embed them with `npm --prefix backend run ai:embed -- --db`
+  (listings created or edited by an admin are embedded automatically).
+- To regenerate the committed vectors: `npm --prefix backend run ai:embed`.
 
 ### Tests
 
@@ -90,51 +107,75 @@ npm test      # needs the database container running; about 30 seconds; 65 biddi
 
 ## Features
 
-- **Catalogue:** product grid, keyword + full-text search (partial words work), category filter, listing-type filter,
+- **Catalogue:** product grid, search by title, description, category, price or listing type (partial words work), category filter, listing-type filter,
   sort by newest / price / **ending soon**, pagination, product page with images, specs and live price or bid.
 - **Listing types:** fixed price · auction · auction with Buy-Now.
 - **Users & roles:** signup/login (bcrypt, cookie sessions), `buyer` and `admin` (the seller). Admin creates and
   edits listings and auctions (start/end, starting price, **secret reserve**, minimum increment, Buy-Now price).
 - **Bidding:** server-enforced increment, live updates in under 2 s, countdown from the server clock, anti-sniping,
-  masked bid history (`R***l`), reserve logic, **My wins** with **Pay Now**.
+  masked bid history (`R***l`), reserve logic, **Pay Now** on the ended auction page and under **My wins**.
 - **Cart & checkout:** fixed-price and Buy-Now items, mock payment, order history, stock that cannot oversell.
 - **AI:** shopping assistant (RAG) and similar items, each with fallbacks that keep the page working.
-
-Not built (see "With one more week"): proxy bidding, local LLM, hosted demo.
 
 ---
 
 ## Architecture
 
-```
-React (Vite + Tailwind)
-   │  REST (JSON, cookie session)          │  SSE  GET /api/auctions/:id/stream
-   ▼                                       ▼
-Express API   routes ──► controllers ──► services ──► queries (raw SQL)
-   Auth │ Catalogue │ Bidding │ Cart & Orders │ AI (providers, RAG)
-   EventBus (SSE hub)        Auction closer (every 1 s)
-          │                                         │
-          ▼                                         ▼
- PostgreSQL 17 + pgvector (Docker)            Gemini API (chat + embeddings)
+### System overview
+
+```mermaid
+flowchart LR
+    Browser["Browser<br/>React + Vite + Tailwind"]
+
+    subgraph API["Express API (Node.js)"]
+        direction TB
+        Routes["routes"] --> Controllers["controllers"] --> Services["services<br/>(business rules)"] --> Queries["queries<br/>(raw SQL)"]
+        Closer["auction closer<br/>(every 1 s)"] --> Services
+        Services --> Bus["event bus"]
+    end
+
+    DB[("PostgreSQL 17 + pgvector<br/>(Docker)")]
+    Gemini["Gemini API<br/>chat + embeddings"]
+
+    Browser -- "REST (JSON, cookie session)" --> Routes
+    Bus -- "SSE: live bids" --> Browser
+    Queries --> DB
+    Services -- "AI providers" --> Gemini
 ```
 
-Layering is strict, and each layer only calls the one below it:
+### Backend layers
 
-```
-backend/src/
-  routes/       URL -> handler mapping only
-  controllers/  HTTP in and out (reads the request, sends the response)
-  validation/   Zod schemas for request input
-  services/     business rules and transactions (all bidding rules live in auctionService.js)
-  queries/      one SQL statement per function
-  middleware/   login/role checks, validation, error handler, chat rate limit
-  realtime/     event bus + SSE stream      jobs/  auction closer (every second)
-  ai/           providers (Gemini) and the RAG assistant
-  db/           connection pool and SQL migrations      config/  utils/
-```
+Each layer only calls the one below it. Code lives in `backend/src/`:
 
-Raw SQL via `pg` (no ORM) keeps `SELECT ... FOR UPDATE` and transaction boundaries visible.
-Validation is Zod everywhere: API input, and the model's JSON output.
+| Folder | Responsibility | Example |
+|---|---|---|
+| `routes/` | Maps a URL to a handler and its middleware. No logic. | `routes/auctions.js` |
+| `controllers/` | HTTP in and out: reads the request, calls a service, sends the response. | `controllers/auction.js` |
+| `validation/` | Zod schemas for request input. | `validation/auction.js` |
+| `services/` | Business rules and transactions. All bidding rules live in `auctionService.js`. | `services/auctionService.js` |
+| `queries/` | One SQL statement per function. | `queries/auction.js` |
+
+Supporting folders:
+
+| Folder | Responsibility |
+|---|---|
+| `middleware/` | Login and role checks, validation, error handler, chat rate limit |
+| `realtime/` | In-memory event bus and the SSE stream |
+| `jobs/` | The auction closer that runs every second |
+| `ai/` | Model providers (Gemini) and the RAG assistant |
+| `db/` | Connection pool and SQL migrations |
+| `config/`, `utils/` | Settings read from `.env`; small shared helpers |
+
+Raw SQL via `pg` (no ORM) keeps `SELECT ... FOR UPDATE` and the transaction boundaries visible.
+
+### Example: placing a bid
+
+1. The browser sends `POST /api/auctions/7/bids` with the amount and an `Idempotency-Key` header.
+2. `routes/auctions.js` runs the login and validation middleware, then calls the controller.
+3. `controllers/auction.js` passes the clean input to `auctionService.placeBid`.
+4. `services/auctionService.js` opens a transaction, locks the auction row and checks every rule.
+5. `queries/auction.js` runs the SQL for each step (lock, read rules, insert bid, update auction).
+6. After the commit, the event bus pushes the new state over SSE to everyone watching that auction.
 
 ### Data model
 
@@ -180,11 +221,14 @@ not started, or the bidder is the seller/an admin, or already the highest bidder
 - **Retries:** the browser sends an `Idempotency-Key` per attempt and retries once on a network/gateway error.
 - **Privacy:** the reserve price is never returned by a public endpoint (only `reserve_met`); bidder names are masked.
 
-**Rules chosen:** first bid ≥ starting price; later bids ≥ current + increment; the current highest bidder cannot bid
-again until someone outbids them (`ALREADY_HIGHEST_BIDDER`; without proxy bidding it would only raise their own price and
-could be used to keep extending the end time); sellers/admins cannot bid; anti-sniping extends by 2 min per qualifying bid, with no cap; Buy-Now disappears after
-the first bid; after the first bid the starting price, increment, reserve and start/Buy-Now settings are locked and the end
-time can only be extended.
+**Rules chosen:**
+- First bid ≥ starting price; later bids ≥ current bid + increment.
+- The current highest bidder cannot bid again until someone outbids them (`ALREADY_HIGHEST_BIDDER`). Without proxy bidding it
+  would only raise their own price, and it could be used to keep extending the end time.
+- Sellers and admins cannot bid.
+- Anti-sniping extends the end time by 2 minutes per qualifying bid, with no cap.
+- Buy-Now disappears after the first bid.
+- After the first bid, the starting price, increment, reserve and start/Buy-Now settings are locked, and the end time can only be extended.
 
 ### Live updates: why SSE
 
@@ -193,7 +237,7 @@ Bids are normal POSTs; only "something changed" must be pushed to viewers, so on
 SSE is **not durable**, so the client refetches the full auction state on every (re)connect and every 10 s as a safety
 net; the countdown uses a server-time offset so a wrong device clock does not matter.
 *Limitation:* the in-memory event bus only reaches viewers on the same Node process. With several API processes, swap
-the `EventBus` implementation for Postgres `LISTEN/NOTIFY` or Redis pub/sub (the interface is two methods).
+the event bus for Postgres `LISTEN/NOTIFY` or Redis pub/sub (the interface is two methods).
 
 ### Cart, checkout and orders
 
@@ -207,7 +251,8 @@ the `EventBus` implementation for Postgres `LISTEN/NOTIFY` or Redis pub/sub (the
   cart. The UI has a "simulate a declined payment" checkbox; no card data is collected.
 - **No double charge:** per-purchase `Idempotency-Key`, plus a per-buyer advisory lock, so a double click or retry returns the first order.
   Checkouts lock rows in product-id order, so two buyers with opposite cart orders cannot deadlock.
-- **My wins / Pay Now:** a win can be paid once (unique index backs this up); a declined attempt leaves it payable.
+- **Pay Now for a won auction:** the winner can pay on the ended auction page or under **My wins**. A win can be paid once (a unique
+  index backs this up), and a declined attempt leaves it payable.
 - "Emails" (order confirmation, "you won") are written to the API console; real email is out of scope.
 
 ---
@@ -220,10 +265,10 @@ the `EventBus` implementation for Postgres `LISTEN/NOTIFY` or Redis pub/sub (the
 | **Similar items** | "You might also like" on each product, `GET /api/products/:id/similar` | nearest products by meaning (pgvector); no LLM call, but real embedding retrieval |
 
 **Models (configurable):** chat `gemini-3.5-flash-lite`; embeddings `gemini-embedding-001` at **768 dimensions**
-(the `vector(768)` column). Provider choice is configuration (`LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `*_MODEL`): a provider only
+(the `vector(768)` column). The provider is chosen by configuration (`LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `*_MODEL`); a provider only
 has to implement `complete({system, prompt, jsonSchema})` or `embed(texts, {kind})`. All Gemini HTTP details live in
-`backend/src/ai/providers/gemini/`. A `fake` test double also exists; it refuses to start outside
-`NODE_ENV=test`, and the test setup selects it so no test ever calls a real model, so the running app can never return canned "AI" output.
+`backend/src/ai/providers/gemini/`. A `fake` provider exists for tests only and refuses to start outside `NODE_ENV=test`,
+so the running app can never return canned "AI" output.
 
 **Embedding pipeline:** a product is embedded from its title, category, description and specs
 (`RETRIEVAL_DOCUMENT`); questions use `RETRIEVAL_QUERY`. Vectors are always cut to 768 and re-normalised, and the model
@@ -241,8 +286,9 @@ name is stored per product (changing the model means re-embedding).
 5. Product cards come from the **database**, so prices and bids never come from the model (the model is told not to quote prices).
 6. Any AI failure (timeout, 429, bad output, no key, no embeddings) falls back to retrieved or keyword results; the page keeps working.
 
-Safeguards: product and shopper text is escaped and fenced as untrusted *data*; 10 questions per minute per user/IP; the last 4
+**Safeguards:** product and shopper text is escaped and fenced as untrusted *data*; 10 questions per minute per user/IP; the last 4
 chat turns only; model calls time out after 8 s.
+
 **Limitations:** it answers by meaning, so aggregate or numeric questions ("the cheapest item", "under 5000") find nothing (use sort and
 search); it embeds only the latest message, so a vague follow-up may find no match; free-tier limits vary, so calls are batched,
 retried with backoff and rate-limited.
@@ -287,13 +333,12 @@ concurrency is exercised *inside* tests with parallel HTTP requests. The suite c
 
 - **`bidding.test.js`:** increment and exact-minimum rules, who may bid (including the leader), closed/not-started/cancelled auctions,
   a bid that began before the end but waited on the lock past it, **10 parallel identical bids → exactly one wins**, parallel different
-  amounts, anti-sniping, idempotency.
+  amounts, anti-sniping, idempotency, and the winner's pay flags.
 - **`closing.test.js`:** reserve met / not met / none, idempotent, two closers at once, lazy close, closer vs. anti-snipe race.
 - **`realtime.test.js`:** a bid reaches another viewer in under 2 s, masked, no leaks, per-auction isolation.
 - **`buynow.test.js`:** Buy-Now ends an auction, and a Buy-Now racing a bid has exactly one winner.
 
 The row lock and the `clock_timestamp()` choice were also **mutation-checked** (temporarily removing each made tests fail).
-Checkout, cart, auth, admin and the AI features are not covered by automated tests; I checked them by hand and through the demo.
 
 ---
 

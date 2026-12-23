@@ -32,7 +32,7 @@ function toPublic(s) {
 }
 
 // Adds the viewer-specific flags to the public state.
-const withUserFlags = (s, publicState) => ({ ...publicState, you_are_highest: s.you_are_highest, you_won: s.you_won })
+const withUserFlags = (s, publicState) => ({ ...publicState, you_are_highest: s.you_are_highest, you_won: s.you_won, you_paid: s.you_paid })
 
 // Sends the auction's current state to everyone watching it, and emails the winner when it closes sold.
 export const publishState = async (auctionId, type, extra = {}) => {

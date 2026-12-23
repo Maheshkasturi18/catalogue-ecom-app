@@ -70,6 +70,7 @@ export function useAuction(auctionId) {
           ...ev.auction,
           you_are_highest: ev.auction.current_bid != null && ev.auction.current_bid === myAmount.current,
           you_won: cur?.you_won ?? false,
+          you_paid: cur?.you_paid ?? false,
         }
       })
       if (ev.type === 'bid' && ev.bid) {
@@ -112,5 +113,14 @@ export function useAuction(auctionId) {
     [auctionId, applyState],
   )
 
-  return { auction, bids, offsetMs, connected, justExtended, error, placeBid, refresh }
+  // Pays for the auction the user won, then reloads the state so the button turns into "Paid".
+  const payForWin = useCallback(
+    async (idempotencyKey, simulateFailure) => {
+      await api.post(`/wins/${auctionId}/pay`, simulateFailure ? { simulate_failure: true } : {}, { 'Idempotency-Key': idempotencyKey })
+      await refresh()
+    },
+    [auctionId, refresh],
+  )
+
+  return { auction, bids, offsetMs, connected, justExtended, error, placeBid, payForWin, refresh }
 }

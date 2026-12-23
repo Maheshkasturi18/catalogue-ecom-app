@@ -26,10 +26,19 @@ const SORTS = {
   relevance: "rank DESC, p.id",
 };
 
+// The words shown for each listing type, so searching "fixed", "auction" or "buy now" finds those listings.
+const TYPE_LABEL_SQL = `(CASE p.listing_type WHEN 'fixed' THEN 'fixed price' WHEN 'auction' THEN 'auction' ELSE 'auction buy now' END)`;
+
+// The price a shopper sees: the fixed price, the current bid, or the starting bid.
+const PRICE_SQL = `COALESCE(p.price, a.current_bid, a.starting_price)`;
+
+// Everything searched by words: title, description, category name and listing type.
+const SEARCH_DOC_SQL = `to_tsvector('english', p.title || ' ' || coalesce(p.description, '') || ' ' || c.name || ' ' || ${TYPE_LABEL_SQL})`;
+
 // Escapes LIKE wildcards so the search text is matched literally.
 const likePattern = (q) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
 
-// Searches active products by text (stemmed full-text or plain substring), category and type, with sorting and paging.
+// Searches active products by words (title, description, category, listing type) or a price, plus category and type filters, with sorting and paging.
 export async function searchProducts({ q, category, type, sort, page, limit }) {
   const params = [];
   const add = (v) => (params.push(v), `$${params.length}`);
@@ -39,11 +48,14 @@ export async function searchProducts({ q, category, type, sort, page, limit }) {
   if (q) {
     const text = add(q);
     const like = add(likePattern(q));
+    const digits = q.replace(/[₹,\s]/g, "");
+    const priceMatch = /^\d+$/.test(digits) ? ` OR floor(${PRICE_SQL})::bigint::text LIKE ${add(`${digits}%`)}` : "";
     where.push(
-      `(p.search @@ websearch_to_tsquery('english', ${text})
-        OR p.title ILIKE ${like} ESCAPE '\\' OR p.description ILIKE ${like} ESCAPE '\\')`,
+      `(${SEARCH_DOC_SQL} @@ websearch_to_tsquery('english', ${text})
+        OR p.title ILIKE ${like} ESCAPE '\\' OR p.description ILIKE ${like} ESCAPE '\\'
+        OR c.name ILIKE ${like} ESCAPE '\\' OR ${TYPE_LABEL_SQL} ILIKE ${like} ESCAPE '\\'${priceMatch})`,
     );
-    rank = `ts_rank(p.search, websearch_to_tsquery('english', ${text}))`;
+    rank = `ts_rank(${SEARCH_DOC_SQL}, websearch_to_tsquery('english', ${text}))`;
   }
   if (category) where.push(`c.slug = ${add(category)}`);
   if (type === "fixed") where.push(`p.listing_type = 'fixed'`);

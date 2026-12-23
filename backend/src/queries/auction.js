@@ -100,6 +100,10 @@ export async function getPublicState(db, id, userId = null) {
             hb.name AS highest_bidder_name,
             ($2::bigint IS NOT NULL AND a.highest_bidder_id = $2) AS you_are_highest,
             ($2::bigint IS NOT NULL AND a.winner_id = $2)         AS you_won,
+            ($2::bigint IS NOT NULL AND a.winner_id = $2 AND EXISTS (
+               SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                WHERE oi.product_id = a.product_id AND o.status = 'paid'
+                  AND oi.purchase_type IN ('buy_now', 'auction_win'))) AS you_paid,
             clock_timestamp() AS server_time
        FROM auctions a
        JOIN products p ON p.id = a.product_id

@@ -3,6 +3,7 @@ import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { getAuctionRow, getBidRows, pool, setEnd } from './helpers/db.js'
 import { startServer } from './helpers/server.js'
+import { payWin } from './helpers/shop.js'
 import { bid, setupWorld } from './helpers/world.js'
 
 let srv
@@ -322,6 +323,20 @@ describe('what clients can see', () => {
     expect(mine.you_are_highest).toBe(true)
     expect(theirs.you_are_highest).toBe(false)
     expect((await w.agent1.get(`/api/auctions/${w.auctionId}/bids`)).body.items[0].is_you).toBe(true)
+  })
+
+  it('lets the winner pay from the auction page flags: you_won, then you_paid after paying', async () => {
+    const w = await setupWorld(srv.url)
+    await bid(w.agent1, w.auctionId, '1000')
+    await setEnd(w.auctionId, '-1 second')
+    const won = (await w.agent1.get(`/api/auctions/${w.auctionId}`)).body.auction
+    expect([won.status, won.you_won, won.you_paid]).toEqual(['closed_sold', true, false])
+    const other = (await w.agent2.get(`/api/auctions/${w.auctionId}`)).body.auction
+    expect([other.you_won, other.you_paid]).toEqual([false, false])
+    expect((await payWin(w.agent2, w.auctionId)).status).toBe(404)
+    expect((await payWin(w.agent1, w.auctionId)).status).toBe(201)
+    const paid = (await w.agent1.get(`/api/auctions/${w.auctionId}`)).body.auction
+    expect([paid.you_won, paid.you_paid]).toEqual([true, true])
   })
 
   it('hides the Buy-Now option after the first bid', async () => {

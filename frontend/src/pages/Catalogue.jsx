@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import ProductCard from '../components/ProductCard'
@@ -52,28 +52,50 @@ export default function Catalogue() {
   }, [qsKey])
 
   function update(changes) {
-    const next = new URLSearchParams(params)
-    for (const [k, v] of Object.entries(changes)) {
-      if (v) next.set(k, v)
-      else next.delete(k)
-    }
-    if (!('page' in changes)) next.delete('page') // any filter change goes back to page 1
-    setParams(next)
+    setParams((prev) => {
+      const next = new URLSearchParams(prev)
+      for (const [k, v] of Object.entries(changes)) {
+        if (v) next.set(k, v)
+        else next.delete(k)
+      }
+      if (!('page' in changes)) next.delete('page') // any filter change goes back to page 1
+      return next
+    })
+  }
+
+  const applySearch = (term) => update(term ? { q: term, sort: '' } : { q: '' })
+
+  // The box keeps what the user types; the search runs 400 ms after they stop typing, also when they clear it.
+  const [text, setText] = useState(q)
+  const [seenQ, setSeenQ] = useState(q)
+  if (q !== seenQ) {
+    setSeenQ(q)
+    if (q !== text.trim()) setText(q)
+  }
+  const timer = useRef(null)
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  const onType = (e) => {
+    const value = e.target.value
+    setText(value)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => applySearch(value.trim()), 400)
   }
 
   const onSearch = (e) => {
     e.preventDefault()
-    const term = new FormData(e.currentTarget).get('q').trim()
-    update({ q: term, sort: term ? '' : params.get('sort') })
+    clearTimeout(timer.current)
+    applySearch(text.trim())
   }
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-6">
-      <form key={q} onSubmit={onSearch} className="flex gap-2">
+      <form onSubmit={onSearch} className="flex gap-2">
         <input
           name="q"
-          defaultValue={q}
-          placeholder="Search products…"
+          value={text}
+          onChange={onType}
+          placeholder="Search by title, category, price or listing type…"
           aria-label="Search products"
           className={`${control} flex-1 py-2.5`}
         />

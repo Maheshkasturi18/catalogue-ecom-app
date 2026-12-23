@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { formatDateTime, formatMoney } from '../utils/format'
 import Countdown from './Countdown'
+import PaymentBox from './PaymentBox'
 
 const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/
 
-export default function BidPanel({ auction, offsetMs, justExtended, onBid }) {
+export default function BidPanel({ auction, offsetMs, justExtended, onBid, onPay }) {
   const { user } = useAuth()
   const [typed, setTyped] = useState(null) // null = follow the suggested minimum
   const [error, setError] = useState(null)
@@ -41,10 +42,27 @@ export default function BidPanel({ auction, offsetMs, justExtended, onBid }) {
           <>
             <p className="text-3xl font-bold">{formatMoney(auction.current_bid)}</p>
             <p className="text-sm text-gray-600">Sold to {auction.highest_bidder} after {auction.bid_count} bids</p>
-            {auction.you_won && <p className="mt-2 rounded bg-emerald-50 p-2 text-sm font-medium text-emerald-800">You won this auction. <Link to="/wins" className="underline">Go to My wins to pay</Link>.</p>}
+            {auction.you_won && auction.you_paid && (
+              <p className="mt-2 rounded bg-emerald-50 p-2 text-sm font-medium text-emerald-800">You won this auction and paid for it. <Link to="/orders" className="underline">View your orders</Link>.</p>
+            )}
+            {auction.you_won && !auction.you_paid && (
+              <div className="mt-3 space-y-2">
+                <p className="rounded bg-emerald-50 p-2 text-sm font-medium text-emerald-800">You won this auction. Pay now, or find it later under <Link to="/wins" className="underline">My wins</Link>.</p>
+                <PaymentBox amount={auction.current_bid} label="Pay Now" onPaid={onPay} />
+              </div>
+            )}
           </>
         ) : (
-          <p className="mt-1 text-gray-700">{auction.status === 'cancelled' ? 'This auction was cancelled.' : 'Ended without a sale.'}</p>
+          <>
+            {auction.bid_count > 0 && <p className="text-3xl font-bold">{formatMoney(auction.current_bid)}</p>}
+            <p className="mt-1 text-gray-700">
+              {auction.status === 'cancelled'
+                ? 'This auction was cancelled.'
+                : auction.bid_count > 0
+                  ? 'Ended without a sale: the highest bid did not reach the seller\'s reserve price, so nobody won.'
+                  : 'Ended without a sale: there were no bids.'}
+            </p>
+          </>
         )}
       </div>
     )
